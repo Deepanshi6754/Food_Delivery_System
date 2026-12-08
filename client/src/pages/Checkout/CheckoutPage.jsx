@@ -129,7 +129,24 @@ export default function CheckoutPage() {
             }
           });
 
-          checkout.on('payment.failed', (response) => {
+          checkout.on('payment.failed', async (response) => {
+            const paymentId = response.error?.metadata?.payment_id;
+            if (!paymentId) {
+              reject(new Error('Razorpay reported a failure without a verifiable payment reference.'));
+              return;
+            }
+            try {
+              await api.post('/payments/failed', {
+                orderId: order._id,
+                razorpay_payment_id: paymentId
+              });
+            } catch (recordError) {
+              reject(new Error(
+                recordError.response?.data?.message ||
+                'Razorpay reported a payment failure, but the server could not verify it.'
+              ));
+              return;
+            }
             reject(new Error(response.error?.description || 'Razorpay payment failed.'));
           });
           checkout.open();

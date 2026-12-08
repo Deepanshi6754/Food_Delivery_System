@@ -8,8 +8,7 @@ import {
   Home,
   Check,
   PhoneCall,
-  Sparkles,
-  Play
+  Sparkles
 } from 'lucide-react';
 
 const STAGES = [
@@ -21,7 +20,7 @@ const STAGES = [
   { key: 'delivered', title: 'Delivered', desc: 'Enjoy your hot meal!', icon: Home }
 ];
 
-export default function OrderTrackingTimeline({ order, onSimulateStatus, isSimulating }) {
+export default function OrderTrackingTimeline({ order }) {
   const currentStatus = order.orderStatus || 'placed';
   const currentIndex = STAGES.findIndex((s) => s.key === currentStatus);
 
@@ -48,18 +47,6 @@ export default function OrderTrackingTimeline({ order, onSimulateStatus, isSimul
           </p>
         </div>
 
-        {/* Live Simulation Control for testing */}
-        {!isDelivered && !isCancelled && onSimulateStatus && (
-          <button
-            className="btn btn-secondary btn-sm simulate-btn"
-            onClick={onSimulateStatus}
-            disabled={isSimulating}
-            title="Simulate advancing to the next delivery stage in real-time"
-          >
-            <Play size={14} />
-            <span>{isSimulating ? 'Updating...' : 'Advance Stage (Demo)'}</span>
-          </button>
-        )}
       </div>
 
       {/* 6-Stage Timeline Stepper */}

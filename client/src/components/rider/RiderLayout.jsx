@@ -6,6 +6,7 @@ import RiderBottomNav from './RiderBottomNav';
 import RiderTopHeader from './RiderTopHeader';
 import { loadRiderMe, setRiderProfile } from '../../features/rider/riderAuthSlice';
 import riderApi from '../../services/riderApi';
+import { getSocket } from '../../services/socket';
 import '../../styles/rider.css';
 
 const PAGE_TITLES = {
@@ -22,7 +23,7 @@ export default function RiderLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
   const dispatch = useDispatch();
-  const { isAuthenticated } = useSelector((state) => state.riderAuth);
+  const { isAuthenticated, user, riderProfile } = useSelector((state) => state.riderAuth);
 
   const pageInfo = PAGE_TITLES[location.pathname] || { title: 'Rider Portal', subtitle: '' };
 
@@ -35,6 +36,15 @@ export default function RiderLayout() {
       }).catch(() => {});
     }
   }, [isAuthenticated, dispatch]);
+
+  useEffect(() => {
+    const socket = getSocket();
+    const riderId = riderProfile?.user || user?.id || user?._id;
+    if (!riderId) return;
+
+    socket.emit('join_rider_room', riderId);
+    return () => socket.emit('leave_rider_room', riderId);
+  }, [riderProfile?.user, user?.id, user?._id]);
 
   return (
     <div className="rider-layout">

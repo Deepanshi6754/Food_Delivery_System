@@ -15,28 +15,12 @@ export default function AdminAnnouncementsPage() {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [target, setTarget] = useState('all');
+  const [type, setType] = useState('system');
   const [loading, setLoading] = useState(false);
   const [successResult, setSuccessResult] = useState(null);
 
   // Local record of sent broadcasts
-  const [recentBroadcasts, setRecentBroadcasts] = useState([
-    {
-      id: 1,
-      title: 'Platform Maintenance Window Notice',
-      message: 'FoodDelight systems will undergo a 15-minute scheduled optimization on Tuesday at 3:00 AM IST.',
-      target: 'all',
-      sentAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toLocaleString(),
-      count: 142
-    },
-    {
-      id: 2,
-      title: 'Monsoon Delivery Surge Incentives',
-      message: 'Earn ₹30 extra per completed order during evening rain peak hours today!',
-      target: 'riders',
-      sentAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toLocaleString(),
-      count: 28
-    }
-  ]);
+  const [recentBroadcasts, setRecentBroadcasts] = useState([]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -48,7 +32,8 @@ export default function AdminAnnouncementsPage() {
       const res = await adminApi.post('/notifications/broadcast', {
         title,
         message,
-        target
+        target,
+        type
       });
       if (res.data.success) {
         setSuccessResult(res.data.data);
@@ -217,6 +202,19 @@ export default function AdminAnnouncementsPage() {
                   <span>Delivery Riders</span>
                 </label>
               </div>
+            </div>
+
+            <div className="admin-form-group">
+              <label className="admin-form-label" htmlFor="announcement-type">Notification Type</label>
+              <select
+                id="announcement-type"
+                className="admin-form-control"
+                value={type}
+                onChange={(e) => setType(e.target.value)}
+              >
+                <option value="system">Service announcement</option>
+                <option value="offer">Promotional offer (consent required)</option>
+              </select>
             </div>
 
             <div className="admin-form-group">

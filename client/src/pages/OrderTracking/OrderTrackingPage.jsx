@@ -24,7 +24,6 @@ export default function OrderTrackingPage() {
 
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [isSimulating, setIsSimulating] = useState(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -67,18 +66,6 @@ export default function OrderTrackingPage() {
       socket.off('order_status_updated', handleStatusUpdate);
     };
   }, [orderId]);
-
-  const handleSimulateStatus = async () => {
-    try {
-      setIsSimulating(true);
-      const res = await api.post(`/orders/${orderId}/simulate-status`);
-      setOrder(res.data.data);
-    } catch (err) {
-      console.error('Failed to simulate status:', err);
-    } finally {
-      setIsSimulating(false);
-    }
-  };
 
   const handleCancelOrder = async () => {
     const reason = prompt('Please specify a reason for cancellation:') || 'Cancelled by customer';
@@ -197,8 +184,6 @@ export default function OrderTrackingPage() {
           <div className="tracking-timeline-col">
             <OrderTrackingTimeline
               order={order}
-              onSimulateStatus={handleSimulateStatus}
-              isSimulating={isSimulating}
             />
           </div>
 

@@ -17,11 +17,43 @@ import {
   Settings,
   Tag,
   HelpCircle,
-  Clock
+  CreditCard,
+  MessageCircle,
+  UserRound
 } from 'lucide-react';
 import { logout } from '../../features/auth/authSlice';
 import { toggleSidebar } from '../../features/cart/cartSlice';
-import { markAsRead, markAllAsRead } from '../../features/notifications/notificationSlice';
+import {
+  fetchNotifications,
+  markAsRead,
+  markAllAsRead
+} from '../../features/notifications/notificationSlice';
+
+const notificationIcon = {
+  order: Package,
+  payment: CreditCard,
+  refund: CreditCard,
+  offer: Tag,
+  account: UserRound,
+  review: Heart,
+  support: MessageCircle,
+  system: Bell
+};
+
+const relativeTime = (date) => {
+  const seconds = Math.round((new Date(date).getTime() - Date.now()) / 1000);
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const units = [
+    ['year', 31536000],
+    ['month', 2592000],
+    ['week', 604800],
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60]
+  ];
+  const unit = units.find(([, size]) => Math.abs(seconds) >= size);
+  return unit ? formatter.format(Math.round(seconds / unit[1]), unit[0]) : 'just now';
+};
 
 export default function Navbar({ onOpenLocationModal }) {
   const navigate = useNavigate();
@@ -31,7 +63,14 @@ export default function Navbar({ onOpenLocationModal }) {
   const { user, isAuthenticated } = useSelector((state) => state.auth);
   const { items } = useSelector((state) => state.cart);
   const { restaurants, menuItems } = useSelector((state) => state.wishlist);
-  const { notifications, unreadCount } = useSelector((state) => state.notifications);
+  const {
+    notifications,
+    unreadCount,
+    loading: notificationsLoading,
+    error: notificationsError,
+    actionError: notificationActionError
+  } =
+    useSelector((state) => state.notifications);
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -138,7 +177,11 @@ export default function Navbar({ onOpenLocationModal }) {
             <div className="dropdown-wrapper" ref={notifRef}>
               <button
                 className="action-btn"
-                onClick={() => setIsNotifOpen(!isNotifOpen)}
+                onClick={() => {
+                  const opening = !isNotifOpen;
+                  setIsNotifOpen(opening);
+                  if (opening) dispatch(fetchNotifications({ page: 1, limit: 20 }));
+                }}
                 title="Notifications"
               >
                 <Bell size={20} />
@@ -160,26 +203,51 @@ export default function Navbar({ onOpenLocationModal }) {
                       </button>
                     )}
                   </div>
+                  {notificationActionError && (
+                    <div className="notif-empty notif-error" role="alert">
+                      {notificationActionError}
+                    </div>
+                  )}
                   <div className="notif-list">
-                    {notifications && notifications.length > 0 ? (
+                    {notificationsLoading ? (
+                      <div className="notif-empty">Loading notifications…</div>
+                    ) : notificationsError ? (
+                      <div className="notif-empty notif-error" role="alert">
+                        <span>{notificationsError}</span>
+                        <button
+                          type="button"
+                          onClick={() => dispatch(fetchNotifications({ page: 1, limit: 20 }))}
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    ) : notifications && notifications.length > 0 ? (
                       notifications.slice(0, 5).map((n) => (
                         <div
                           key={n._id}
                           className={`notif-item ${!n.isRead ? 'unread' : ''}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => {
                             if (!n.isRead) dispatch(markAsRead(n._id));
                             if (n.link) navigate(n.link);
                             setIsNotifOpen(false);
                           }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              if (!n.isRead) dispatch(markAsRead(n._id));
+                              if (n.link) navigate(n.link);
+                              setIsNotifOpen(false);
+                            }
+                          }}
                         >
                           <div className="notif-title-row">
-                            <span className="notif-item-title">{n.title}</span>
-                            <span className="notif-time">
-                              {new Date(n.createdAt).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit'
-                              })}
+                            <span className={`notif-category-icon ${n.type || 'system'}`}>
+                              {React.createElement(notificationIcon[n.type] || Bell, { size: 15 })}
                             </span>
+                            <span className="notif-item-title">{n.title}</span>
+                            <span className="notif-time">{relativeTime(n.createdAt)}</span>
                           </div>
                           <p className="notif-message">{n.message}</p>
                         </div>
@@ -188,6 +256,13 @@ export default function Navbar({ onOpenLocationModal }) {
                       <div className="notif-empty">No notifications yet</div>
                     )}
                   </div>
+                  <Link
+                    to="/notifications"
+                    className="notif-view-all"
+                    onClick={() => setIsNotifOpen(false)}
+                  >
+                    View all notifications
+                  </Link>
                 </div>
               )}
             </div>

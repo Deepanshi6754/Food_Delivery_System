@@ -5,26 +5,30 @@ const SOCKET_URL = 'http://localhost:5000';
 let socket = null;
 
 export const getSocket = () => {
+  const token =
+    localStorage.getItem('token') ||
+    localStorage.getItem('owner_token') ||
+    localStorage.getItem('rider_token') ||
+    localStorage.getItem('admin_token');
+
   if (!socket) {
     socket = io(SOCKET_URL, {
       autoConnect: true,
       reconnection: true,
       reconnectionAttempts: 5,
-      reconnectionDelay: 1000
+      reconnectionDelay: 1000,
+      auth: token ? { token } : {}
     });
 
-    socket.on('connect', () => {
-      // Re-join user room if user is logged in
-      try {
-        const userStr = localStorage.getItem('user');
-        if (userStr) {
-          const user = JSON.parse(userStr);
-          if (user && user._id) {
-            socket.emit('join_user_room', user._id);
-          }
-        }
-      } catch (e) {}
-    });
+  }
+
+  socket.auth = token ? { token } : {};
+  if (socket.data?.authToken !== token) {
+    socket.data = { ...(socket.data || {}), authToken: token };
+    if (socket.connected) {
+      socket.disconnect();
+    }
+    socket.connect();
   }
   return socket;
 };

@@ -10,7 +10,12 @@ import LocationModal from './components/common/LocationModal';
 import { loadMe } from './features/auth/authSlice';
 import { fetchCart } from './features/cart/cartSlice';
 import { fetchWishlist } from './features/wishlist/wishlistSlice';
-import { fetchNotifications, addSocketNotification } from './features/notifications/notificationSlice';
+import {
+  fetchNotifications,
+  addSocketNotification,
+  applySocketRead,
+  resetNotifications
+} from './features/notifications/notificationSlice';
 import { getSocket } from './services/socket';
 
 function AppContent() {
@@ -23,7 +28,12 @@ function AppContent() {
 
   const isOwnerRoute = location.pathname.startsWith('/owner');
   const isRiderRoute = location.pathname.startsWith('/rider');
-  const isPortalRoute = isOwnerRoute || isRiderRoute;
+  const isAdminRoute = location.pathname.startsWith('/admin');
+  const isPortalRoute = isOwnerRoute || isRiderRoute || isAdminRoute;
+
+  useEffect(() => {
+    if (!isAuthenticated) dispatch(resetNotifications());
+  }, [dispatch, isAuthenticated]);
 
   // Customer Portal state hydration
   useEffect(() => {
@@ -57,7 +67,21 @@ function AppContent() {
       window.removeEventListener('show_toast', handleToast);
       socket.off('new_notification', handleNotification);
     };
-  }, [dispatch, isPortalRoute]);
+  }, [dispatch, isPortalRoute, isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated || isPortalRoute) return undefined;
+    const socket = getSocket();
+    const refreshMissedNotifications = () => dispatch(fetchNotifications({ page: 1, limit: 20 }));
+    const handleNotificationRead = (payload) => dispatch(applySocketRead(payload));
+
+    socket.on('connect', refreshMissedNotifications);
+    socket.on('notification:read', handleNotificationRead);
+    return () => {
+      socket.off('connect', refreshMissedNotifications);
+      socket.off('notification:read', handleNotificationRead);
+    };
+  }, [dispatch, isAuthenticated, isPortalRoute]);
 
   useEffect(() => {
     if (isAuthenticated && !isPortalRoute) {

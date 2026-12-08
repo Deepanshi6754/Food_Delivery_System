@@ -360,7 +360,7 @@ export default function AdminRidersPage() {
                   </div>
                   <div>
                     <span style={{ color: '#78716C' }}>Aadhar / National ID:</span>{' '}
-                    <strong>{kycModal.rider.documents?.aadharNumber || 'XXXX-XXXX-4589'}</strong>
+                    <strong>{kycModal.rider.documents?.aadharNumber || 'Not provided'}</strong>
                   </div>
                 </div>
               </div>

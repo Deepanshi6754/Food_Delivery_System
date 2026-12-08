@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import riderApi from '../../services/riderApi';
 import { useSelector } from 'react-redux';
+import { getSocket } from '../../services/socket';
 
 const formatCurrency = (paise) => `₹${((paise || 0) / 100).toFixed(0)}`;
 
@@ -65,11 +66,24 @@ export default function RiderDeliveriesPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  // Poll every 15 seconds when online
+  // Real-time delivery request updates; REST is used for initial and reconnect recovery
   useEffect(() => {
     if (!isOnline) return;
-    const interval = setInterval(fetchData, 15000);
-    return () => clearInterval(interval);
+    const socket = getSocket();
+    const handleDeliveryUpdate = () => fetchData();
+    socket.on('delivery:assigned', handleDeliveryUpdate);
+    socket.on('delivery:accepted', handleDeliveryUpdate);
+    socket.on('delivery:rejected', handleDeliveryUpdate);
+    socket.on('delivery:completed', handleDeliveryUpdate);
+    socket.on('connect', handleDeliveryUpdate);
+
+    return () => {
+      socket.off('delivery:assigned', handleDeliveryUpdate);
+      socket.off('delivery:accepted', handleDeliveryUpdate);
+      socket.off('delivery:rejected', handleDeliveryUpdate);
+      socket.off('delivery:completed', handleDeliveryUpdate);
+      socket.off('connect', handleDeliveryUpdate);
+    };
   }, [isOnline, fetchData]);
 
   const handleAccept = async (assignmentId) => {

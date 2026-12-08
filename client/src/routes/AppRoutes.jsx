@@ -13,6 +13,8 @@ import WishlistPage from '../pages/Wishlist/WishlistPage';
 import OffersPage from '../pages/Offers/OffersPage';
 import SupportPage from '../pages/Support/SupportPage';
 import ProfilePage from '../pages/Profile/ProfilePage';
+import NotificationsPage from '../pages/Notifications/NotificationsPage';
+import OrderReceiptPage from '../pages/OrderReceipt/OrderReceiptPage';
 import LoginPage from '../pages/Login/LoginPage';
 import RegisterPage from '../pages/Register/RegisterPage';
 import ForgotPasswordPage from '../pages/ForgotPassword/ForgotPasswordPage';
@@ -101,6 +103,14 @@ export default function AppRoutes() {
         }
       />
       <Route
+        path="/orders/:orderId/receipt"
+        element={
+          <ProtectedRoute>
+            <OrderReceiptPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/my-orders"
         element={
           <ProtectedRoute>
@@ -121,6 +131,14 @@ export default function AppRoutes() {
         element={
           <ProtectedRoute>
             <ProfilePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/notifications"
+        element={
+          <ProtectedRoute>
+            <NotificationsPage />
           </ProtectedRoute>
         }
       />
@@ -168,6 +186,35 @@ export default function AppRoutes() {
         <Route path="earnings" element={<RiderEarningsPage />} />
         <Route path="profile" element={<RiderProfilePage />} />
         <Route path="settings" element={<RiderSettingsPage />} />
+      </Route>
+
+      {/* Module 04: System Admin Portal Routes */}
+      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route
+        path="/admin"
+        element={
+          <AdminProtectedRoute>
+            <AdminLayout />
+          </AdminProtectedRoute>
+        }
+      >
+        <Route index element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="dashboard" element={<AdminDashboardPage />} />
+        <Route path="customers" element={<AdminCustomersPage />} />
+        <Route path="customers/:id" element={<AdminCustomerDetailPage />} />
+        <Route path="restaurants" element={<AdminRestaurantsPage />} />
+        <Route path="riders" element={<AdminRidersPage />} />
+        <Route path="orders" element={<AdminOrdersPage />} />
+        <Route path="finance" element={<AdminFinancePage />} />
+        <Route path="categories" element={<AdminCategoriesPage />} />
+        <Route path="menu" element={<AdminMenuModerationPage />} />
+        <Route path="coupons" element={<AdminCouponsPage />} />
+        <Route path="reviews" element={<AdminReviewsPage />} />
+        <Route path="support" element={<AdminSupportPage />} />
+        <Route path="announcements" element={<AdminAnnouncementsPage />} />
+        <Route path="reports" element={<AdminReportsPage />} />
+        <Route path="settings" element={<AdminSettingsPage />} />
+        <Route path="audit-logs" element={<AdminAuditLogsPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -25,6 +25,7 @@ export default function RiderActiveDeliveryPage() {
   const [otp, setOtp] = useState('');
   const [otpError, setOtpError] = useState('');
   const [showOtpModal, setShowOtpModal] = useState(false);
+  const [cashCollected, setCashCollected] = useState(false);
   const locationInterval = useRef(null);
 
   const fetchActive = async () => {
@@ -94,7 +95,11 @@ export default function RiderActiveDeliveryPage() {
     setUpdating(true);
     setOtpError('');
     try {
-      await riderApi.put('/deliveries/active/stage', { stage: 'delivered', otp });
+      await riderApi.put('/deliveries/active/stage', {
+        stage: 'delivered',
+        otp,
+        paymentCollected: delivery.payment?.method !== 'cod' || cashCollected
+      });
       setShowOtpModal(false);
       navigate('/rider/history', { replace: true });
     } catch (err) {
@@ -334,6 +339,17 @@ export default function RiderActiveDeliveryPage() {
                 />
                 {otpError && <div className="rider-form-error">{otpError}</div>}
               </div>
+              {delivery.payment?.method === 'cod' && (
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '9px', marginTop: '14px', fontSize: '13px', color: 'var(--rider-text)' }}>
+                  <input
+                    type="checkbox"
+                    checked={cashCollected}
+                    onChange={(event) => setCashCollected(event.target.checked)}
+                  />
+                  I confirm that I collected the COD amount of ₹
+                  {(delivery.pricing?.finalAmount / 100).toFixed(2)} from the customer.
+                </label>
+              )}
             </div>
             <div className="rider-modal-footer">
               <button className="rider-btn rider-btn-outline" onClick={() => { setShowOtpModal(false); setOtp(''); setOtpError(''); }}>
@@ -342,7 +358,7 @@ export default function RiderActiveDeliveryPage() {
               <button
                 className="rider-btn rider-btn-success"
                 onClick={handleDeliveryConfirm}
-                disabled={updating}
+                disabled={updating || (delivery.payment?.method === 'cod' && !cashCollected)}
               >
                 {updating ? 'Verifying...' : '✓ Confirm Delivery'}
               </button>
