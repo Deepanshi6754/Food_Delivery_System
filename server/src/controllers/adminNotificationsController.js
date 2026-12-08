@@ -1,9 +1,10 @@
-const Notification = require('../models/Notification');
 const Restaurant = require('../models/Restaurant');
 const RiderProfile = require('../models/RiderProfile');
 const SupportTicket = require('../models/SupportTicket');
 const Refund = require('../models/Refund');
 const User = require('../models/User');
+const crypto = require('crypto');
+const { createCustomerNotification } = require('../utils/customerNotification');
 const { recordAudit } = require('../middleware/adminAuth');
 
 // @desc    Get real-time operational alerts for admin
@@ -110,6 +111,10 @@ const broadcastAnnouncement = async (req, res) => {
       });
     }
 
+    if (!['system', 'offer'].includes(type)) {
+      return res.status(400).json({ success: false, message: 'Announcement type must be system or offer.' });
+    }
+
     const query = {};
     if (target === 'customers') {
       query.role = 'customer';
@@ -118,39 +123,49 @@ const broadcastAnnouncement = async (req, res) => {
     } else if (target === 'riders') {
       query.role = 'rider';
     }
+    if (type === 'offer') {
+      if (!['all', 'customers'].includes(target)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Promotional announcements can only target customers.'
+        });
+      }
+      query.role = 'customer';
+    }
 
     const targetUsers = await User.find(query).select('_id');
-    const userIds = targetUsers.map((u) => u._id);
-
-    if (userIds.length > 0) {
-      const notifications = userIds.map((uid) => ({
-        user: uid,
+    const broadcastId = crypto.randomBytes(12).toString('hex');
+    const deliveries = await Promise.all(targetUsers.map((user) =>
+      createCustomerNotification({
+        userId: user._id,
         title: title.trim(),
         message: message.trim(),
-        type: 'system',
-        read: false
-      }));
-
-      await Notification.insertMany(notifications);
-    }
+        type,
+        link: type === 'offer' ? '/offers' : '/notifications',
+        eventKey: `broadcast:${broadcastId}:${user._id}`,
+        promotional: type === 'offer'
+      })
+    ));
+    const recipientCount = deliveries.filter(Boolean).length;
 
     await recordAudit({
       admin: req.user,
       action: 'broadcast_announcement',
       targetType: 'Announcement',
       targetName: title,
-      reason: `Broadcast announcement to ${target} (${userIds.length} recipients)`,
-      details: { title, target, recipientCount: userIds.length },
+      reason: `Broadcast announcement to ${target} (${recipientCount} recipients)`,
+      details: { title, target, type, recipientCount },
       req
     });
 
     return res.status(200).json({
       success: true,
-      message: `Announcement broadcast successfully to ${userIds.length} recipients.`,
+      message: `Announcement broadcast successfully to ${recipientCount} recipients.`,
       data: {
         title,
         target,
-        recipientCount: userIds.length
+        type,
+        recipientCount
       }
     });
   } catch (err) {

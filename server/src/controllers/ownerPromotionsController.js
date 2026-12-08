@@ -1,4 +1,6 @@
 const Coupon = require('../models/Coupon');
+const Wishlist = require('../models/Wishlist');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get promotions and coupons for owner's restaurant
 // @route   GET /api/v1/owner/promotions
@@ -77,6 +79,18 @@ const createPromotion = async (req, res) => {
       createdBy: req.user._id,
       isPlatformWide: false
     });
+
+    const wishlists = await Wishlist.find({ restaurants: req.restaurant._id }).select('user');
+    await Promise.all(wishlists.map((wishlist) => createCustomerNotification({
+      userId: wishlist.user,
+      title: 'New Offer from Your Favourite Restaurant',
+      message: `${req.restaurant.name} added coupon ${newCoupon.code}: ${newCoupon.description}`,
+      type: 'offer',
+      link: '/offers',
+      eventKey: `coupon:${newCoupon._id}:favourite:${wishlist.user}`,
+      relatedId: newCoupon._id,
+      promotional: true
+    })));
 
     return res.status(201).json({
       success: true,

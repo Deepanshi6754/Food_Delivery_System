@@ -139,9 +139,9 @@ async function runTestSuite() {
     assert(orderCreate.status === 201 && orderCreate.data.data.orderStatus === 'placed', `Order created successfully: #${orderCreate.data.data.orderNumber}`);
     const order = orderCreate.data.data;
 
-    // Simulate advancing to confirmed
+    // Status transitions must come from authorized owner/rider/admin operations, not demo simulation
     const simOrder = await request('POST', `/orders/${order._id}/simulate-status`, null, token);
-    assert(simOrder.status === 200 && simOrder.data.data.orderStatus === 'confirmed', 'Order tracking status advanced to confirmed');
+    assert(simOrder.status === 404 && order.orderStatus === 'placed', 'Demo status simulation endpoint is not available');
 
     // 13. Customer Support Tickets & FAQs
     const faqs = await request('GET', '/support/faqs');

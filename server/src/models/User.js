@@ -29,6 +29,10 @@ const userSchema = new mongoose.Schema(
     isSuspended: { type: Boolean, default: false },
     suspensionReason: { type: String, default: '' },
     isEmailVerified: { type: Boolean, default: false },
+    notificationPreferences: {
+      promotionalConsent: { type: Boolean, default: false },
+      promotionalEnabled: { type: Boolean, default: false }
+    },
     accountStatus: {
       type: String,
       enum: ['pending', 'active', 'suspended', 'rejected'],

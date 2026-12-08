@@ -1,4 +1,24 @@
 let io = null;
+const jwt = require('jsonwebtoken');
+const User = require('../models/User');
+const Restaurant = require('../models/Restaurant');
+const RiderProfile = require('../models/RiderProfile');
+const Order = require('../models/Order');
+
+const verifySocketUser = async (socket) => {
+  const token = socket.handshake.auth?.token;
+  if (!token) return null;
+
+  try {
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET || 'fooddelight_super_secret_jwt_key_2026_secure'
+    );
+    return await User.findById(decoded.id);
+  } catch (err) {
+    return null;
+  }
+};
 
 const initSocket = (server) => {
   const { Server } = require('socket.io');
@@ -19,17 +39,40 @@ const initSocket = (server) => {
     }
   });
 
-  io.on('connection', (socket) => {
+  io.on('connection', async (socket) => {
+    const socketUser = await verifySocketUser(socket);
+    if (!socketUser) {
+      socket.emit('socket_error', { message: 'Authentication required.' });
+      socket.disconnect(true);
+      return;
+    }
+
+    socket.data.user = socketUser;
+    socket.join(`user_${socketUser._id.toString()}`);
+
+    if (socketUser.role === 'admin') {
+      socket.join('admin_platform');
+    }
+
     // Join a room for a specific user or order
     socket.on('join_user_room', (userId) => {
-      if (userId) {
-        socket.join(`user_${userId}`);
+      if (userId && userId.toString() === socketUser._id.toString()) {
+        socket.join(`user_${socketUser._id.toString()}`);
       }
     });
 
-    socket.on('join_restaurant_room', (restaurantId) => {
-      if (restaurantId) {
-        socket.join(`restaurant_${restaurantId}`);
+    socket.on('join_restaurant_room', async (restaurantId) => {
+      if (!restaurantId) return;
+      try {
+        const restaurant = await Restaurant.findById(restaurantId);
+        if (!restaurant) return;
+
+        const isOwner = restaurant.owner?.toString() === socketUser._id.toString();
+        if (isOwner || socketUser.role === 'admin') {
+          socket.join(`restaurant_${restaurantId}`);
+        }
+      } catch (err) {
+        socket.emit('socket_error', { message: 'Unable to join restaurant room.' });
       }
     });
 
@@ -39,9 +82,15 @@ const initSocket = (server) => {
       }
     });
 
-    socket.on('join_rider_room', (riderId) => {
-      if (riderId) {
-        socket.join(`rider_${riderId}`);
+    socket.on('join_rider_room', async (riderId) => {
+      if (!riderId) return;
+      try {
+        const profile = await RiderProfile.findOne({ user: riderId });
+        if (profile?.user?.toString() === socketUser._id.toString() || socketUser.role === 'admin') {
+          socket.join(`rider_${riderId}`);
+        }
+      } catch (err) {
+        socket.emit('socket_error', { message: 'Unable to join rider room.' });
       }
     });
 
@@ -51,23 +100,61 @@ const initSocket = (server) => {
       }
     });
 
-    socket.on('rider_location_update', ({ orderId, riderId, lat, lng, heading, speed }) => {
-      if (orderId) {
+    socket.on('rider_location_update', async ({ orderId, riderId, lat, lng, heading, speed }) => {
+      if (!orderId) return;
+      try {
+        const order = await Order.findById(orderId);
+        const authorized =
+          order &&
+          (order.rider?.id?.toString() === socketUser._id.toString() ||
+            socketUser.role === 'admin');
+        if (!authorized) {
+          socket.emit('socket_error', { message: 'Not authorized to update this delivery.' });
+          return;
+        }
         io.to(`order_${orderId}`).emit('rider_location_changed', {
           orderId,
-          riderId,
+          riderId: socketUser._id,
           lat,
           lng,
           heading,
           speed,
           updatedAt: new Date()
         });
+        io.to(`order_${orderId}`).emit('delivery:location-updated', {
+          orderId,
+          riderId: socketUser._id,
+          lat,
+          lng,
+          heading,
+          speed,
+          updatedAt: new Date()
+        });
+      } catch (err) {
+        socket.emit('socket_error', { message: 'Unable to update rider location.' });
       }
     });
 
-    socket.on('join_order_room', (orderId) => {
-      if (orderId) {
-        socket.join(`order_${orderId}`);
+    socket.on('join_order_room', async (orderId) => {
+      if (!orderId) return;
+      try {
+        const order = await Order.findById(orderId).select('user restaurant rider');
+        if (!order) return;
+
+        const userId = order.user?.toString();
+        const riderId = order.rider?.id?.toString();
+        const restaurantOwner = await Restaurant.findById(order.restaurant).select('owner');
+        const authorized =
+          socketUser.role === 'admin' ||
+          userId === socketUser._id.toString() ||
+          riderId === socketUser._id.toString() ||
+          restaurantOwner?.owner?.toString() === socketUser._id.toString();
+
+        if (authorized) {
+          socket.join(`order_${orderId}`);
+        }
+      } catch (err) {
+        socket.emit('socket_error', { message: 'Unable to join order room.' });
       }
     });
 
@@ -89,6 +176,15 @@ const getIO = () => {
 
 const emitOrderUpdate = (order) => {
   if (io && order) {
+    const statusEvent = {
+      confirmed: 'order:accepted',
+      rejected: 'order:rejected',
+      preparing: 'order:preparing',
+      ready_for_pickup: 'order:ready',
+      cancelled: 'order:cancelled',
+      delivered: 'order:completed'
+    }[order.orderStatus];
+
     // Emit to specific order room
     io.to(`order_${order._id}`).emit('order_status_updated', {
       orderId: order._id,
@@ -98,6 +194,13 @@ const emitOrderUpdate = (order) => {
       rider: order.rider,
       estimatedDeliveryTime: order.estimatedDeliveryTime
     });
+    if (statusEvent) {
+      io.to(`order_${order._id}`).emit(statusEvent, {
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        status: order.orderStatus
+      });
+    }
 
     // Also emit to the user room
     if (order.user) {

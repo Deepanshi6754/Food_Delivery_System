@@ -1,4 +1,5 @@
 const SupportTicket = require('../models/SupportTicket');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // FAQ data
 const FAQS = [
@@ -65,15 +66,18 @@ exports.createTicket = async (req, res, next) => {
           senderName: req.user.name,
           message: description,
           timestamp: new Date()
-        },
-        {
-          sender: 'support',
-          senderName: 'FoodDelight Support Agent',
-          message:
-            'Hello! We have received your query. A senior customer support specialist will review your request and resolve it shortly.',
-          timestamp: new Date()
         }
       ]
+    });
+
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Support Ticket Created',
+      message: `Ticket #${ticket.ticketNumber} was submitted successfully.`,
+      type: 'support',
+      link: '/support',
+      eventKey: `support:${ticket._id}:created`,
+      relatedId: ticket._id
     });
 
     res.status(201).json({
@@ -130,22 +134,6 @@ exports.addTicketMessage = async (req, res, next) => {
       message: message.trim(),
       timestamp: new Date()
     });
-
-    // Auto support response for testing
-    setTimeout(async () => {
-      try {
-        const freshTicket = await SupportTicket.findById(ticket._id);
-        if (freshTicket) {
-          freshTicket.messages.push({
-            sender: 'support',
-            senderName: 'FoodDelight Support Agent',
-            message: 'Thank you for the update. We are on it!',
-            timestamp: new Date()
-          });
-          await freshTicket.save();
-        }
-      } catch (e) {}
-    }, 1000);
 
     await ticket.save();
 

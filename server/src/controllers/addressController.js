@@ -1,4 +1,5 @@
 const Address = require('../models/Address');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get all addresses for logged in user
 // @route   GET /api/addresses
@@ -68,6 +69,16 @@ exports.addAddress = async (req, res, next) => {
       isDefault: shouldBeDefault
     });
 
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Address Added',
+      message: `Your ${address.label.toLowerCase()} delivery address was added.`,
+      type: 'account',
+      link: '/profile?tab=addresses',
+      eventKey: `address:${address._id}:added`,
+      relatedId: address._id
+    });
+
     res.status(201).json({
       success: true,
       message: 'Address added successfully',
@@ -96,6 +107,16 @@ exports.updateAddress = async (req, res, next) => {
     address = await Address.findByIdAndUpdate(req.params.id, req.body, {
       new: true,
       runValidators: true
+    });
+
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Address Updated',
+      message: `Your ${address.label.toLowerCase()} delivery address was updated.`,
+      type: 'account',
+      link: '/profile?tab=addresses',
+      eventKey: `address:${address._id}:updated:${address.updatedAt.getTime()}`,
+      relatedId: address._id
     });
 
     res.status(200).json({

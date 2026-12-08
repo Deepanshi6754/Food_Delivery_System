@@ -127,22 +127,19 @@ const orderSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
       },
-      name: { type: String, default: 'Rahul Sharma' },
-      phone: { type: String, default: '+91 98765 43210' },
-      vehicleNumber: { type: String, default: 'DL-01-FD-5678' },
-      vehicleType: { type: String, default: 'Motorcycle' },
-      avatar: {
-        type: String,
-        default: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150'
-      },
+      name: String,
+      phone: String,
+      vehicleNumber: String,
+      vehicleType: String,
+      avatar: String,
       stage: {
         type: String,
         enum: ['assigned', 'accepted', 'reached_restaurant', 'picked_up', 'reached_customer', 'delivered'],
         default: 'assigned'
       },
       location: {
-        lat: { type: Number, default: 28.6139 },
-        lng: { type: Number, default: 77.2090 }
+        lat: { type: Number },
+        lng: { type: Number }
       }
     },
     deliveryOtp: {

@@ -62,15 +62,6 @@ const attachRestaurant = async (req, res, next) => {
       restaurant = await Restaurant.findById(req.user.restaurant);
     }
 
-    // Fallback for admin or seeded demo owner if not linked
-    if (!restaurant && req.user.email === 'owner@fooddelight.com') {
-      restaurant = await Restaurant.findOne();
-      if (restaurant) {
-        restaurant.owner = req.user._id;
-        await restaurant.save();
-      }
-    }
-
     if (!restaurant) {
       return res.status(404).json({
         success: false,

@@ -345,7 +345,7 @@ exports.applyCoupon = async (req, res, next) => {
     if (
       coupon.restaurantSpecific &&
       coupon.restaurantSpecific.length > 0 &&
-      !coupon.restaurantSpecific.includes(cart.restaurant._id)
+      !coupon.restaurantSpecific.some((restaurantId) => restaurantId.toString() === cart.restaurant._id.toString())
     ) {
       return res.status(400).json({
         success: false,

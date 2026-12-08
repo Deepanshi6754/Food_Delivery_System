@@ -65,14 +65,9 @@ const attachRiderProfile = async (req, res, next) => {
     let profile = await RiderProfile.findOne({ user: req.user._id });
 
     if (!profile) {
-      // Auto-create initial profile for the rider if none exists
-      profile = await RiderProfile.create({
-        user: req.user._id,
-        vehicleType: 'Motorcycle',
-        vehicleNumber: 'DL-01-FD-5678',
-        verificationStatus: 'approved',
-        isOnline: true,
-        isAvailable: true
+      return res.status(404).json({
+        success: false,
+        message: 'Rider profile not found. Please complete rider registration and KYC.'
       });
     }
 

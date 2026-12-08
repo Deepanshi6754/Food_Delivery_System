@@ -2,7 +2,10 @@ const Order = require('../models/Order');
 const RiderProfile = require('../models/RiderProfile');
 const DeliveryAssignment = require('../models/DeliveryAssignment');
 const RiderEarning = require('../models/RiderEarning');
+const PlatformSettings = require('../models/PlatformSettings');
 const { emitOrderUpdate, emitToRestaurant, emitToRider } = require('../config/socket');
+const Payment = require('../models/Payment');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get new incoming delivery requests for rider
 // @route   GET /api/v1/rider/deliveries/requests
@@ -17,6 +20,7 @@ const getAvailableRequests = async (req, res) => {
         success: true,
         isOnline: false,
         message: 'You are currently offline. Go online to receive delivery requests.',
+        data: [],
         requests: []
       });
     }
@@ -26,6 +30,7 @@ const getAvailableRequests = async (req, res) => {
         success: true,
         hasActiveDelivery: true,
         message: 'You have an active delivery in progress.',
+        data: [],
         requests: []
       });
     }
@@ -42,6 +47,7 @@ const getAvailableRequests = async (req, res) => {
 
     // 2. If no direct assignments, look for ready orders without an assigned rider
     if (assignments.length === 0) {
+      const settings = await PlatformSettings.getSettings();
       const unassignedOrder = await Order.findOne({
         orderStatus: { $in: ['ready_for_pickup', 'confirmed'] },
         $or: [
@@ -56,10 +62,10 @@ const getAvailableRequests = async (req, res) => {
           order: unassignedOrder._id,
           rider: riderId,
           status: 'assigned',
-          deliveryDistanceKm: 3.2,
+          deliveryDistanceKm: 0,
           estimatedMinutes: 20,
-          deliveryFee: 6500, // ₹65
-          customerOtp: unassignedOrder.deliveryOtp || '4589',
+          deliveryFee: settings.deliveryFeeBase,
+          customerOtp: unassignedOrder.deliveryOtp,
           expiresAt: new Date(Date.now() + 60 * 1000)
         });
 
@@ -76,9 +82,9 @@ const getAvailableRequests = async (req, res) => {
         restaurantName: a.order.restaurant?.name || 'Partner Kitchen',
         restaurantAddress: a.order.restaurant?.address
           ? `${a.order.restaurant.address.street || ''}, ${a.order.restaurant.address.area || ''}`
-          : 'Central Food Hub',
-        customerArea: a.order.deliveryAddress?.area || 'Delivery Destination',
-        customerCity: a.order.deliveryAddress?.city || 'Delhi',
+          : '',
+        customerArea: a.order.deliveryAddress?.area || '',
+        customerCity: a.order.deliveryAddress?.city || '',
         distanceKm: a.deliveryDistanceKm,
         estimatedMinutes: a.estimatedMinutes,
         earningsPaise: a.deliveryFee, // e.g. 6500 = ₹65
@@ -153,7 +159,7 @@ const acceptDelivery = async (req, res) => {
       vehicleType: profile.vehicleType,
       avatar: req.user.avatar,
       stage: 'accepted',
-      location: profile.currentLocation || { lat: 28.6139, lng: 77.2090 }
+      location: profile.currentLocation || null
     };
     order.statusHistory.push({
       status: order.orderStatus,
@@ -167,10 +173,28 @@ const acceptDelivery = async (req, res) => {
     profile.isAvailable = false;
     await profile.save();
 
+    await createCustomerNotification({
+      userId: order.user,
+      title: 'Delivery Partner Assigned',
+      message: `${req.user.name} is delivering order #${order.orderNumber}.`,
+      type: 'order',
+      link: `/orders/${order._id}/receipt`,
+      eventKey: `order:${order._id}:rider-assigned`,
+      relatedId: order._id
+    });
+
     // Broadcasts
     emitOrderUpdate(order);
     emitToRestaurant(order.restaurant?.id?.toString(), 'order_updated', order);
     emitToRider(riderId.toString(), 'delivery_accepted', { orderId: order._id });
+    emitToRider(riderId.toString(), 'delivery:assigned', {
+      assignmentId: assignment._id,
+      orderId: order._id
+    });
+    emitToRider(riderId.toString(), 'delivery:accepted', {
+      assignmentId: assignment._id,
+      orderId: order._id
+    });
 
     return res.status(200).json({
       success: true,
@@ -209,6 +233,10 @@ const rejectDelivery = async (req, res) => {
     assignment.status = 'rejected';
     assignment.rejectedAt = new Date();
     await assignment.save();
+    emitToRider(req.user._id.toString(), 'delivery:rejected', {
+      assignmentId: assignment._id,
+      orderId: assignment.order
+    });
 
     return res.status(200).json({
       success: true,
@@ -291,7 +319,7 @@ const updateDeliveryStage = async (req, res) => {
   try {
     const riderId = req.user._id;
     const profile = req.riderProfile;
-    const { stage, otp } = req.body;
+    const { stage, otp, paymentCollected } = req.body;
 
     const assignment = await DeliveryAssignment.findOne({
       rider: riderId,
@@ -327,6 +355,7 @@ const updateDeliveryStage = async (req, res) => {
       await assignment.save();
       await order.save();
       emitOrderUpdate(order);
+      emitToRider(riderId.toString(), 'delivery:picked-up', { orderId: order._id });
     }
     // Transition 2: Picked Up (order moves to out_for_delivery)
     else if (stage === 'picked_up') {
@@ -341,6 +370,24 @@ const updateDeliveryStage = async (req, res) => {
       });
       await assignment.save();
       await order.save();
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Order Picked Up',
+        message: `Your order #${order.orderNumber} has been collected from the restaurant.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `order:${order._id}:picked-up`,
+        relatedId: order._id
+      });
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Out for Delivery',
+        message: `Your delivery partner is on the way with order #${order.orderNumber}.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `order:${order._id}:out-for-delivery`,
+        relatedId: order._id
+      });
       emitOrderUpdate(order);
     }
     // Transition 3: Reached Customer Doorstep
@@ -355,6 +402,15 @@ const updateDeliveryStage = async (req, res) => {
       });
       await assignment.save();
       await order.save();
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Delivery Partner Reached Your Location',
+        message: `Your delivery partner has reached the delivery address for order #${order.orderNumber}.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `order:${order._id}:rider-reached-customer`,
+        relatedId: order._id
+      });
       emitOrderUpdate(order);
     }
     // Transition 4: Complete Delivery (Verify Customer OTP)
@@ -366,8 +422,21 @@ const updateDeliveryStage = async (req, res) => {
         });
       }
 
+      if (order.payment?.method === 'cod' && paymentCollected !== true) {
+        return res.status(400).json({
+          success: false,
+          message: 'Confirm that the cash payment was collected before completing this COD delivery.'
+        });
+      }
+
       // Validate OTP
-      const expectedOtp = order.deliveryOtp || assignment.customerOtp || '4589';
+      const expectedOtp = order.deliveryOtp || assignment.customerOtp;
+      if (!expectedOtp) {
+        return res.status(409).json({
+          success: false,
+          message: 'Delivery OTP is unavailable. Please refresh or contact support.'
+        });
+      }
       if (otp.toString().trim() !== expectedOtp.toString().trim()) {
         return res.status(400).json({
           success: false,
@@ -396,15 +465,69 @@ const updateDeliveryStage = async (req, res) => {
       });
       await order.save();
 
+      if (order.payment?.method === 'cod') {
+        await Payment.findOneAndUpdate(
+          { order: order._id },
+          {
+            order: order._id,
+            user: order.user,
+            amount: order.pricing.finalAmount,
+            currency: 'INR',
+            method: 'cod',
+            status: 'completed'
+          },
+          { new: true, upsert: true, setDefaultsOnInsert: true }
+        );
+        await createCustomerNotification({
+          userId: order.user,
+          title: 'Payment Successful',
+          message: `Cash payment for order #${order.orderNumber} was collected.`,
+          type: 'payment',
+          link: `/orders/${order._id}/track`,
+          eventKey: `payment:${order._id}:cod-collected`,
+          relatedId: order._id
+        });
+        await createCustomerNotification({
+          userId: order.user,
+          title: 'Payment Receipt Available',
+          message: `Your cash payment receipt for order #${order.orderNumber} is available.`,
+          type: 'payment',
+          link: `/orders/${order._id}/track`,
+          eventKey: `payment:${order._id}:cod-receipt`,
+          relatedId: order._id
+        });
+      }
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Order Delivered Successfully',
+        message: `Order #${order.orderNumber} has been delivered.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `order:${order._id}:delivered`,
+        relatedId: order._id
+      });
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Rate Your Order',
+        message: `How was your order #${order.orderNumber}? Share a quick review.`,
+        type: 'review',
+        link: '/my-orders',
+        eventKey: `order:${order._id}:rate`,
+        relatedId: order._id
+      });
+
       // Credit Rider Earning
-      const totalPayable = assignment.deliveryFee || 6500;
+      const settings = await PlatformSettings.getSettings();
+      const totalPayable = assignment.deliveryFee > 0
+        ? assignment.deliveryFee
+        : settings.deliveryFeeBase;
       await RiderEarning.create({
         rider: riderId,
         order: order._id,
         deliveryAssignment: assignment._id,
-        baseFee: 4000, // ₹40
-        distanceFee: 1500, // ₹15
-        incentives: 1000, // ₹10
+        baseFee: totalPayable,
+        distanceFee: 0,
+        incentives: 0,
         totalAmount: totalPayable,
         status: 'credited'
       });
@@ -418,6 +541,10 @@ const updateDeliveryStage = async (req, res) => {
 
       emitOrderUpdate(order);
       emitToRider(riderId.toString(), 'delivery_completed', {
+        orderId: order._id,
+        earningsPaise: totalPayable
+      });
+      emitToRider(riderId.toString(), 'delivery:completed', {
         orderId: order._id,
         earningsPaise: totalPayable
       });

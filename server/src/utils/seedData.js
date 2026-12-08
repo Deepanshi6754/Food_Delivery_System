@@ -217,7 +217,7 @@ const coupons = [
     discountPercentage: 50,
     maxDiscount: 10000, // ₹100
     flatDiscount: 0,
-    minOrderValue: 19900, // ₹199
+    minOrderValue: 0,
     expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
     isActive: true,
     newUserOnly: false

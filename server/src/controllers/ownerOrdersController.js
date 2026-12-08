@@ -1,5 +1,7 @@
 const Order = require('../models/Order');
+const Refund = require('../models/Refund');
 const { emitOrderUpdate, emitToRestaurant } = require('../config/socket');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get orders for owner's restaurant with filtering & pagination
 // @route   GET /api/v1/owner/orders
@@ -134,6 +136,7 @@ const acceptOrder = async (req, res) => {
       });
     }
 
+    const previousEstimate = Number.parseInt(order.estimatedDeliveryTime, 10);
     order.orderStatus = 'confirmed';
     if (prepTimeMinutes) {
       order.estimatedDeliveryTime = `${Number(prepTimeMinutes) + 15} mins`;
@@ -146,6 +149,39 @@ const acceptOrder = async (req, res) => {
     });
 
     await order.save();
+
+    await createCustomerNotification({
+      userId: order.user,
+      title: 'Order Confirmed',
+      message: `${req.restaurant.name} accepted order #${order.orderNumber}.`,
+      type: 'order',
+      link: `/orders/${order._id}/track`,
+      eventKey: `order:${order._id}:confirmed`,
+      relatedId: order._id
+    });
+    if (prepTimeMinutes) {
+      const newEstimate = Number(prepTimeMinutes) + 15;
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Preparation Time Updated',
+        message: `The restaurant updated the expected preparation time for order #${order.orderNumber}.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `order:${order._id}:prep-time:${prepTimeMinutes}`,
+        relatedId: order._id
+      });
+      if (previousEstimate && newEstimate > previousEstimate) {
+        await createCustomerNotification({
+          userId: order.user,
+          title: 'Order Delayed',
+          message: `The preparation estimate for order #${order.orderNumber} has increased to ${newEstimate} minutes.`,
+          type: 'order',
+          link: `/orders/${order._id}/track`,
+          eventKey: `order:${order._id}:delayed:${newEstimate}`,
+          relatedId: order._id
+        });
+      }
+    }
 
     // Real-time broadcasts
     emitOrderUpdate(order);
@@ -208,6 +244,44 @@ const rejectOrder = async (req, res) => {
 
     await order.save();
 
+    await createCustomerNotification({
+      userId: order.user,
+      title: 'Restaurant Rejected Order',
+      message: `${req.restaurant.name} could not accept order #${order.orderNumber}. ${reason}`,
+      type: 'order',
+      link: `/orders/${order._id}/track`,
+      eventKey: `order:${order._id}:rejected`,
+      relatedId: order._id
+    });
+    await createCustomerNotification({
+      userId: order.user,
+      title: 'Order Cancelled',
+      message: `Order #${order.orderNumber} was cancelled by ${req.restaurant.name}.`,
+      type: 'order',
+      link: '/my-orders',
+      eventKey: `order:${order._id}:cancelled`,
+      relatedId: order._id
+    });
+    if (order.payment.status === 'completed') {
+      const refund = await Refund.create({
+        order: order._id,
+        orderNumber: order.orderNumber,
+        customer: order.user,
+        amount: order.pricing.finalAmount,
+        reason: `Restaurant rejected order: ${reason}`,
+        status: 'pending'
+      });
+      await createCustomerNotification({
+        userId: order.user,
+        title: 'Refund Request Submitted',
+        message: `A refund request for rejected order #${order.orderNumber} has been submitted.`,
+        type: 'refund',
+        link: `/orders/${order._id}/track`,
+        eventKey: `refund:${refund._id}:submitted`,
+        relatedId: refund._id
+      });
+    }
+
     emitOrderUpdate(order);
     emitToRestaurant(req.restaurant._id.toString(), 'order_updated', order);
 
@@ -257,6 +331,16 @@ const startPreparation = async (req, res) => {
 
     await order.save();
 
+    await createCustomerNotification({
+      userId: order.user,
+      title: 'Food Preparation Started',
+      message: `${req.restaurant.name} has started preparing your order #${order.orderNumber}.`,
+      type: 'order',
+      link: `/orders/${order._id}/track`,
+      eventKey: `order:${order._id}:preparing`,
+      relatedId: order._id
+    });
+
     emitOrderUpdate(order);
     emitToRestaurant(req.restaurant._id.toString(), 'order_updated', order);
 
@@ -305,6 +389,16 @@ const markReadyForPickup = async (req, res) => {
     });
 
     await order.save();
+
+    await createCustomerNotification({
+      userId: order.user,
+      title: 'Order Ready for Pickup',
+      message: `Order #${order.orderNumber} is ready and waiting for your delivery partner.`,
+      type: 'order',
+      link: `/orders/${order._id}/track`,
+      eventKey: `order:${order._id}:ready`,
+      relatedId: order._id
+    });
 
     emitOrderUpdate(order);
     emitToRestaurant(req.restaurant._id.toString(), 'order_updated', order);

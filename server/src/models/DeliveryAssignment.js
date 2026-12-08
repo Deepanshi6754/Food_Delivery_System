@@ -31,19 +31,20 @@ const deliveryAssignmentSchema = new mongoose.Schema(
     },
     deliveryDistanceKm: {
       type: Number,
-      default: 3.5
+      default: 0,
+      min: 0
     },
     estimatedMinutes: {
       type: Number,
       default: 25
     },
     deliveryFee: {
-      type: Number, // in paise (e.g. 6500 = ₹65)
-      default: 6500
+      type: Number,
+      default: 0,
+      min: 0
     },
     customerOtp: {
-      type: String,
-      default: '4589'
+      type: String
     },
     assignedAt: {
       type: Date,

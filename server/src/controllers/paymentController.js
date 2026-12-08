@@ -3,6 +3,8 @@ const crypto = require('crypto');
 const Order = require('../models/Order');
 const Payment = require('../models/Payment');
 const Cart = require('../models/Cart');
+const { getIO } = require('../config/socket');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 const keyId = process.env.RAZORPAY_KEY_ID;
 const keySecret = process.env.RAZORPAY_KEY_SECRET;
@@ -109,6 +111,16 @@ exports.verifyPayment = async (req, res, next) => {
       });
     }
 
+    if (
+      order.payment.status === 'completed' &&
+      order.payment.razorpayPaymentId !== razorpay_payment_id
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: 'A different payment has already been verified for this order.'
+      });
+    }
+
     if (!keySecret) {
       return res.status(503).json({
         success: false,
@@ -154,6 +166,25 @@ exports.verifyPayment = async (req, res, next) => {
       { new: true, upsert: true, setDefaultsOnInsert: true }
     );
 
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Payment Successful',
+      message: `Payment for order #${order.orderNumber} was verified successfully.`,
+      type: 'payment',
+      link: `/orders/${order._id}/receipt`,
+      eventKey: `payment:${order._id}:successful`,
+      relatedId: order._id
+    });
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Payment Receipt Available',
+      message: `Your receipt for order #${order.orderNumber} is available.`,
+      type: 'payment',
+      link: `/orders/${order._id}/receipt`,
+      eventKey: `payment:${order._id}:receipt`,
+      relatedId: order._id
+    });
+
     const cart = await Cart.findOne({ user: req.user._id });
     if (cart) {
       cart.items = [];
@@ -167,9 +198,127 @@ exports.verifyPayment = async (req, res, next) => {
       await cart.save();
     }
 
+    const io = getIO();
+    if (io) {
+      io.to(`order_${order._id}`).emit('payment:success', {
+        orderId: order._id,
+        paymentId: razorpay_payment_id
+      });
+      io.to(`user_${req.user._id}`).emit('payment:success', {
+        orderId: order._id,
+        paymentId: razorpay_payment_id
+      });
+    }
+
     res.status(200).json({
       success: true,
       message: 'Payment verified successfully!',
+      data: order
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc Mark Razorpay payment as failed or cancelled
+// @route POST /api/payments/failed
+// @access Private
+exports.markPaymentFailed = async (req, res, next) => {
+  try {
+    const { orderId, razorpay_payment_id } = req.body;
+    if (!orderId || !razorpay_payment_id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order ID and a Razorpay payment ID are required.'
+      });
+    }
+
+    const order = await Order.findOne({ _id: orderId, user: req.user._id });
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+    if (order.payment.status === 'completed') {
+      return res.status(400).json({ success: false, message: 'Completed payments cannot be marked failed.' });
+    }
+    if (
+      order.payment.method !== 'razorpay' ||
+      !order.payment.razorpayOrderId ||
+      !keyId ||
+      !keySecret ||
+      !razorpayInstance
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'This order does not have a verifiable Razorpay payment attempt.'
+      });
+    }
+
+    let razorpayPayment;
+    try {
+      razorpayPayment = await razorpayInstance.payments.fetch(razorpay_payment_id);
+    } catch (err) {
+      return res.status(502).json({
+        success: false,
+        message: 'Unable to verify the payment failure with Razorpay.'
+      });
+    }
+    if (
+      razorpayPayment.order_id !== order.payment.razorpayOrderId ||
+      razorpayPayment.status !== 'failed'
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Razorpay has not confirmed a failed payment for this order.'
+      });
+    }
+
+    order.payment.status = 'failed';
+    order.payment.errorMessage =
+      razorpayPayment.error_description || razorpayPayment.error_reason || 'Razorpay payment failed';
+    order.payment.razorpayPaymentId = razorpay_payment_id;
+    await order.save();
+
+    await Payment.findOneAndUpdate(
+      { order: order._id },
+      {
+        order: order._id,
+        user: req.user._id,
+        amount: order.pricing.finalAmount,
+        currency: razorpayPayment.currency || 'INR',
+        method: 'razorpay',
+        status: 'failed',
+        razorpayOrderId: order.payment.razorpayOrderId,
+        razorpayPaymentId: razorpay_payment_id,
+        errorMessage: order.payment.errorMessage
+      },
+      { new: true, upsert: true }
+    );
+
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Payment Failed',
+      message: `Payment for order #${order.orderNumber} failed: ${order.payment.errorMessage}.`,
+      type: 'payment',
+      link: `/orders/${order._id}/track`,
+      eventKey: `payment:${order._id}:${razorpay_payment_id}:failed`,
+      relatedId: order._id
+    });
+
+    const io = getIO();
+    if (io) {
+      io.to(`order_${order._id}`).emit('payment:failed', {
+        orderId: order._id,
+        reason: order.payment.errorMessage
+      });
+      io.to(`user_${req.user._id}`).emit('payment:failed', {
+        orderId: order._id,
+        reason: order.payment.errorMessage
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Payment failure recorded.',
       data: order
     });
   } catch (err) {

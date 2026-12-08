@@ -1,4 +1,8 @@
 const Restaurant = require('../models/Restaurant');
+const Order = require('../models/Order');
+const Wishlist = require('../models/Wishlist');
+const { emitToRestaurant } = require('../config/socket');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get owner restaurant profile
 // @route   GET /api/v1/owner/restaurant/profile
@@ -71,6 +75,15 @@ const updateMyRestaurant = async (req, res) => {
     // Note: approvalStatus, rating, reviewCount, platformCommission are strictly preserved and not modified by owner
 
     await restaurant.save();
+    emitToRestaurant(
+      restaurant._id.toString(),
+      'restaurant:availability-updated',
+      {
+        restaurantId: restaurant._id,
+        isOpen: restaurant.isOpen,
+        isTemporarilyClosed: restaurant.isTemporarilyClosed
+      }
+    );
 
     return res.status(200).json({
       success: true,
@@ -93,6 +106,7 @@ const toggleAvailability = async (req, res) => {
   try {
     const restaurant = req.restaurant;
     const { isOpen, isTemporarilyClosed } = req.body;
+    const wasAvailable = restaurant.isOpen && !restaurant.isTemporarilyClosed;
 
     if (isOpen !== undefined) {
       restaurant.isOpen = Boolean(isOpen);
@@ -105,6 +119,37 @@ const toggleAvailability = async (req, res) => {
     }
 
     await restaurant.save();
+
+    const isAvailable = restaurant.isOpen && !restaurant.isTemporarilyClosed;
+    if (wasAvailable && !isAvailable) {
+      const activeOrders = await Order.find({
+        'restaurant.id': restaurant._id,
+        orderStatus: { $in: ['placed', 'confirmed'] }
+      }).select('_id user orderNumber');
+      await Promise.all(activeOrders.map((order) => createCustomerNotification({
+        userId: order.user,
+        title: 'Restaurant Unavailable',
+        message: `${restaurant.name} is temporarily unavailable while we check on order #${order.orderNumber}.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `order:${order._id}:restaurant-unavailable:${restaurant.updatedAt.getTime()}`,
+        relatedId: order._id
+      })));
+    }
+
+    if (!wasAvailable && isAvailable) {
+      const wishlists = await Wishlist.find({ restaurants: restaurant._id }).select('user');
+      await Promise.all(wishlists.map((wishlist) => createCustomerNotification({
+        userId: wishlist.user,
+        title: 'Favourite Restaurant Available',
+        message: `${restaurant.name} is open and accepting orders again.`,
+        type: 'offer',
+        link: `/restaurants/${restaurant._id}`,
+        eventKey: `restaurant:${restaurant._id}:available:${restaurant.updatedAt.getTime()}`,
+        relatedId: restaurant._id,
+        promotional: true
+      })));
+    }
 
     return res.status(200).json({
       success: true,

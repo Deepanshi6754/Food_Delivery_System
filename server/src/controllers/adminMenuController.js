@@ -33,7 +33,7 @@ const getMenuItems = async (req, res) => {
     }
 
     if (isAvailable !== undefined && isAvailable !== '') {
-      query.isAvailable = isAvailable === 'true';
+      query.available = isAvailable === 'true';
     }
 
     if (search.trim()) {
@@ -44,7 +44,7 @@ const getMenuItems = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const [total, items] = await Promise.all([
+    const [total, foundItems] = await Promise.all([
       MenuItem.countDocuments(query),
       MenuItem.find(query)
         .populate('restaurant', 'name logo address')
@@ -53,6 +53,7 @@ const getMenuItems = async (req, res) => {
         .limit(take)
         .lean()
     ]);
+    const items = foundItems.map((item) => ({ ...item, isAvailable: item.available }));
 
     return res.status(200).json({
       success: true,
@@ -104,7 +105,7 @@ const moderateMenuItem = async (req, res) => {
 
     // If banned, make it unavailable
     if (moderationStatus === 'banned') {
-      item.isAvailable = false;
+      item.available = false;
     }
 
     await item.save();

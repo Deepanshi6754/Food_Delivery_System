@@ -17,33 +17,33 @@ const riderProfileSchema = new mongoose.Schema(
     vehicleNumber: {
       type: String,
       trim: true,
-      default: 'DL-01-FD-1234'
+      required: true
     },
     drivingLicence: {
-      number: { type: String, trim: true, default: 'DL-0420110012345' },
+      number: { type: String, trim: true },
       expiryDate: { type: Date, default: () => new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) },
       photoUrl: { type: String, default: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=400' }
     },
     identityDocument: {
       docType: { type: String, enum: ['Aadhaar', 'PAN', 'Passport', 'Voter ID'], default: 'Aadhaar' },
-      number: { type: String, trim: true, default: 'XXXX-XXXX-9876' },
+      number: { type: String, trim: true },
       photoUrl: { type: String, default: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=400' }
     },
     verificationStatus: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],
-      default: 'approved',
+      default: 'pending',
       index: true
     },
     rejectionReason: String,
     isOnline: {
       type: Boolean,
-      default: true,
+      default: false,
       index: true
     },
     isAvailable: {
       type: Boolean,
-      default: true,
+      default: false,
       index: true
     },
     activeDelivery: {
@@ -52,46 +52,46 @@ const riderProfileSchema = new mongoose.Schema(
     },
     preferredArea: {
       type: String,
-      default: 'Connaught Place, New Delhi'
+      trim: true
     },
     currentLocation: {
-      lat: { type: Number, default: 28.6139 },
-      lng: { type: Number, default: 77.2090 },
-      address: { type: String, default: 'Connaught Place, Central Delhi' },
+      lat: { type: Number },
+      lng: { type: Number },
+      address: { type: String },
       updatedAt: { type: Date, default: Date.now }
     },
     rating: {
       type: Number,
-      default: 4.8,
-      min: 1,
+      default: 0,
+      min: 0,
       max: 5
     },
     totalRatings: {
       type: Number,
-      default: 84
+      default: 0
     },
     totalDeliveries: {
       type: Number,
-      default: 128
+      default: 0
     },
     completedDeliveries: {
       type: Number,
-      default: 125
+      default: 0
     },
     cancelledDeliveries: {
       type: Number,
-      default: 3
+      default: 0
     },
     onlineHoursToday: {
       type: Number,
-      default: 5.5
+      default: 0
     },
     bankDetails: {
-      accountHolderName: { type: String, default: 'Rahul Sharma' },
-      accountNumber: { type: String, default: '918273645012' },
-      ifscCode: { type: String, default: 'HDFC0001234' },
-      bankName: { type: String, default: 'HDFC Bank' },
-      upiId: { type: String, default: 'rahulsharma@okhdfcbank' }
+      accountHolderName: String,
+      accountNumber: String,
+      ifscCode: String,
+      bankName: String,
+      upiId: String
     }
   },
   { timestamps: true }

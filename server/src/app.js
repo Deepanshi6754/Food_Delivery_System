@@ -14,6 +14,7 @@ const reviewRoutes = require('./routes/reviewRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
+const refundRoutes = require('./routes/refundRoutes');
 
 // Module 02: Restaurant Owner Routes
 const ownerAuthRoutes = require('./routes/ownerAuthRoutes');
@@ -100,6 +101,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/refunds', refundRoutes);
 
 // Module 02: Restaurant Owner Portal API Routes (/api/v1/owner and /api/owner aliases)
 const mountOwnerRoutes = (prefix) => {

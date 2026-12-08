@@ -3,8 +3,10 @@ const Cart = require('../models/Cart');
 const Address = require('../models/Address');
 const Restaurant = require('../models/Restaurant');
 const MenuItem = require('../models/MenuItem');
-const Notification = require('../models/Notification');
-const { emitOrderUpdate, emitUserNotification } = require('../config/socket');
+const Refund = require('../models/Refund');
+const Payment = require('../models/Payment');
+const { emitOrderUpdate } = require('../config/socket');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // Generate Unique Order Number
 const generateOrderNumber = () => {
@@ -122,18 +124,28 @@ exports.createOrder = async (req, res, next) => {
       await cart.save();
     }
 
-    // Create In-App Notification
-    const notif = await Notification.create({
-      user: req.user._id,
-      title: 'Order Confirmed! 🍕',
-      message: `Your order #${order.orderNumber} from ${order.restaurant.name} has been placed successfully.`,
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Order Placed Successfully',
+      message: `Your order #${order.orderNumber} from ${order.restaurant.name} has been placed.`,
       type: 'order',
-      link: `/orders/${order._id}/track`
+      link: `/orders/${order._id}/track`,
+      eventKey: `order:${order._id}:placed`,
+      relatedId: order._id
     });
 
-    // Emit live socket events
     emitOrderUpdate(order);
-    emitUserNotification(req.user._id, notif);
+    if (paymentMethod !== 'cod') {
+      await createCustomerNotification({
+        userId: req.user._id,
+        title: 'Payment Pending',
+        message: `Payment for order #${order.orderNumber} is awaiting confirmation.`,
+        type: 'payment',
+        link: `/orders/${order._id}/track`,
+        eventKey: `payment:${order._id}:pending`,
+        relatedId: order._id
+      });
+    }
 
     res.status(201).json({
       success: true,
@@ -201,6 +213,29 @@ exports.getOrderById = async (req, res, next) => {
   }
 };
 
+exports.getOrderReceipt = async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+    if (!['completed', 'refunded'].includes(order.payment.status)) {
+      return res.status(409).json({
+        success: false,
+        message: 'A receipt is available after payment has been collected and confirmed.'
+      });
+    }
+
+    const payment = await Payment.findOne({ order: order._id, user: req.user._id });
+    if (!payment || !['completed', 'refunded'].includes(payment.status)) {
+      return res.status(404).json({ success: false, message: 'Payment receipt is not available.' });
+    }
+    return res.status(200).json({ success: true, data: { order, payment } });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // @desc    Cancel an order
 // @route   PUT /api/orders/:id/cancel
 // @access  Private
@@ -216,8 +251,27 @@ exports.cancelOrder = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Cancellation Request Received',
+      message: `Your request to cancel order #${order.orderNumber} has been received.`,
+      type: 'order',
+      link: `/orders/${order._id}/track`,
+      eventKey: `cancel-request:${order._id}:received:${order.orderStatus}`,
+      relatedId: order._id
+    });
+
     // Cancellation eligibility check: only if placed or confirmed
     if (!['placed', 'confirmed'].includes(order.orderStatus)) {
+      await createCustomerNotification({
+        userId: req.user._id,
+        title: 'Cancellation Request Rejected',
+        message: `Order #${order.orderNumber} can no longer be cancelled because preparation or delivery has begun.`,
+        type: 'order',
+        link: `/orders/${order._id}/track`,
+        eventKey: `cancel-request:${order._id}:rejected:${order.orderStatus}`,
+        relatedId: order._id
+      });
       return res.status(400).json({
         success: false,
         message: 'Cannot cancel order once food preparation has started or rider is on the way.'
@@ -232,23 +286,51 @@ exports.cancelOrder = async (req, res, next) => {
       note: reason
     });
 
-    if (order.payment.status === 'completed') {
-      order.payment.status = 'refunded';
-    }
-
     await order.save();
 
-    // Create Notification
-    const notif = await Notification.create({
-      user: req.user._id,
-      title: 'Order Cancelled',
-      message: `Your order #${order.orderNumber} was cancelled. Any refund has been initiated.`,
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Cancellation Request Approved',
+      message: `Your request to cancel order #${order.orderNumber} was approved.`,
       type: 'order',
-      link: `/my-orders`
+      link: '/my-orders',
+      eventKey: `cancel-request:${order._id}:approved`,
+      relatedId: order._id
+    });
+
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Order Cancelled',
+      message: `Your order #${order.orderNumber} was cancelled.`,
+      type: 'order',
+      link: `/my-orders`,
+      eventKey: `order:${order._id}:cancelled`,
+      relatedId: order._id
     });
 
     emitOrderUpdate(order);
-    emitUserNotification(req.user._id, notif);
+    if (order.payment.status === 'completed') {
+      let refund = await Refund.findOne({ order: order._id, status: { $in: ['pending', 'approved', 'processed'] } });
+      if (!refund) {
+        refund = await Refund.create({
+          order: order._id,
+          orderNumber: order.orderNumber,
+          customer: req.user._id,
+          amount: order.pricing.finalAmount,
+          reason: reason || 'Order cancelled by customer',
+          status: 'pending'
+        });
+      }
+      await createCustomerNotification({
+        userId: req.user._id,
+        title: 'Refund Request Submitted',
+        message: `A refund request for order #${order.orderNumber} has been submitted for review.`,
+        type: 'refund',
+        link: `/orders/${order._id}/track`,
+        eventKey: `refund:${refund._id}:submitted`,
+        relatedId: refund._id
+      });
+    }
 
     res.status(200).json({
       success: true,
@@ -342,80 +424,3 @@ exports.reorder = async (req, res, next) => {
     next(err);
   }
 };
-
-// @desc    Simulate advancing order status (for live tracking demo)
-// @route   POST /api/orders/:id/simulate-status
-// @access  Private
-exports.simulateStatusUpdate = async (req, res, next) => {
-  try {
-    const order = await Order.findOne({
-      _id: req.params.id,
-      user: req.user._id
-    });
-
-    if (!order) {
-      return res.status(404).json({ success: false, message: 'Order not found' });
-    }
-
-    const flow = [
-      'placed',
-      'confirmed',
-      'preparing',
-      'ready_for_pickup',
-      'out_for_delivery',
-      'delivered'
-    ];
-
-    const currentIndex = flow.indexOf(order.orderStatus);
-    if (currentIndex === -1 || currentIndex >= flow.length - 1) {
-      return res.status(400).json({
-        success: false,
-        message: `Order status is already "${order.orderStatus}" and cannot be advanced further.`
-      });
-    }
-
-    const nextStatus = flow[currentIndex + 1];
-    order.orderStatus = nextStatus;
-
-    const notes = {
-      confirmed: 'Restaurant accepted and confirmed your order.',
-      preparing: 'Chef is now preparing your delicious food with care.',
-      ready_for_pickup: 'Food is packed hot and ready for rider pickup.',
-      out_for_delivery: 'Delivery partner has picked up your order and is on the way!',
-      delivered: 'Order delivered successfully. Enjoy your meal!'
-    };
-
-    order.statusHistory.push({
-      status: nextStatus,
-      timestamp: new Date(),
-      note: notes[nextStatus]
-    });
-
-    if (nextStatus === 'delivered' && order.payment.status === 'pending') {
-      order.payment.status = 'completed';
-    }
-
-    await order.save();
-
-    // Create Notification
-    const notif = await Notification.create({
-      user: req.user._id,
-      title: `Order Update: ${nextStatus.replace(/_/g, ' ').toUpperCase()}`,
-      message: notes[nextStatus],
-      type: 'order',
-      link: `/orders/${order._id}/track`
-    });
-
-    emitOrderUpdate(order);
-    emitUserNotification(req.user._id, notif);
-
-    res.status(200).json({
-      success: true,
-      message: `Order status simulated to ${nextStatus}`,
-      data: order
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-

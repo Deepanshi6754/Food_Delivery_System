@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // Generate JWT Token
 const sendTokenResponse = (user, statusCode, res) => {
@@ -56,6 +57,23 @@ exports.register = async (req, res, next) => {
       password
     });
 
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'Registration Successful',
+      message: `Welcome to FoodDelight, ${user.name}. Your account is ready.`,
+      type: 'account',
+      link: '/profile',
+      eventKey: `account:${user._id}:registered`
+    });
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'Welcome to FoodDelight',
+      message: 'Discover restaurants, order your favourites, and track every delivery.',
+      type: 'account',
+      link: '/restaurants',
+      eventKey: `account:${user._id}:welcome`
+    });
+
     sendTokenResponse(user, 201, res);
   } catch (err) {
     next(err);
@@ -100,6 +118,15 @@ exports.login = async (req, res, next) => {
       });
     }
 
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'New Login Alert',
+      message: `A new login to your FoodDelight account was detected on ${new Date().toLocaleString()}.`,
+      type: 'account',
+      link: '/profile',
+      eventKey: `account:${user._id}:login:${crypto.randomBytes(12).toString('hex')}`
+    });
+
     sendTokenResponse(user, 200, res);
   } catch (err) {
     next(err);
@@ -134,6 +161,15 @@ exports.updateProfile = async (req, res, next) => {
     if (avatar) user.avatar = avatar;
 
     await user.save();
+
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'Profile Updated',
+      message: 'Your FoodDelight profile details were updated.',
+      type: 'account',
+      link: '/profile',
+      eventKey: `account:${user._id}:profile:${user.updatedAt.getTime()}`
+    });
 
     res.status(200).json({
       success: true,
@@ -186,6 +222,15 @@ exports.changePassword = async (req, res, next) => {
     user.password = newPassword;
     await user.save();
 
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'Password Changed',
+      message: 'Your FoodDelight account password was changed.',
+      type: 'account',
+      link: '/profile',
+      eventKey: `account:${user._id}:password-changed:${user.updatedAt.getTime()}`
+    });
+
     sendTokenResponse(user, 200, res);
   } catch (err) {
     next(err);
@@ -217,6 +262,15 @@ exports.forgotPassword = async (req, res, next) => {
 
     const resetToken = user.getResetPasswordToken();
     await user.save({ validateBeforeSave: false });
+
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'Password Reset Requested',
+      message: 'A password reset was requested for your FoodDelight account.',
+      type: 'account',
+      link: '/forgot-password',
+      eventKey: `account:${user._id}:password-reset-request:${user.updatedAt.getTime()}`
+    });
 
     // In a live environment with SMTP configured, this sends an email.
     // We return the reset token directly in development mode for easy testing.
@@ -267,6 +321,15 @@ exports.resetPassword = async (req, res, next) => {
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
     await user.save();
+
+    await createCustomerNotification({
+      userId: user._id,
+      title: 'Password Reset Successful',
+      message: 'Your FoodDelight password was reset successfully.',
+      type: 'account',
+      link: '/login',
+      eventKey: `account:${user._id}:password-reset:${user.updatedAt.getTime()}`
+    });
 
     sendTokenResponse(user, 200, res);
   } catch (err) {

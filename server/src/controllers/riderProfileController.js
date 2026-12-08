@@ -100,7 +100,8 @@ const updateBankDetails = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Bank payout details updated successfully.',
-      bankDetails: profile.bankDetails
+      bankDetails: profile.bankDetails,
+      data: { bankDetails: profile.bankDetails }
     });
   } catch (err) {
     return res.status(500).json({

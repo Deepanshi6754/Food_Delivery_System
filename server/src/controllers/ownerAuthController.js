@@ -155,15 +155,6 @@ const loginOwner = async (req, res) => {
     if (!restaurant && user.restaurant) {
       restaurant = await Restaurant.findById(user.restaurant);
     }
-    if (!restaurant && user.email === 'owner@fooddelight.com') {
-      restaurant = await Restaurant.findOne();
-      if (restaurant) {
-        restaurant.owner = user._id;
-        await restaurant.save();
-        user.restaurant = restaurant._id;
-        await user.save();
-      }
-    }
 
     const token = generateToken(user._id);
 

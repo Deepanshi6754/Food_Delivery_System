@@ -5,7 +5,6 @@ const MenuItem = require('../models/MenuItem');
 const Coupon = require('../models/Coupon');
 const Review = require('../models/Review');
 const Order = require('../models/Order');
-const Notification = require('../models/Notification');
 const Payout = require('../models/Payout');
 const RiderProfile = require('../models/RiderProfile');
 const PlatformSettings = require('../models/PlatformSettings');
@@ -17,6 +16,11 @@ const { restaurants, coupons, getRestaurantMenuItems } = require('./seedData');
 
 const seedDatabase = async () => {
   try {
+    await Coupon.updateOne(
+      { code: 'WELCOME50' },
+      { $set: { minOrderValue: 0 } }
+    );
+
     // 1. Create Demo Customer & Admin
     let customer = await User.findOne({ email: 'demo@fooddelight.com' });
     if (!customer) {
@@ -137,42 +141,13 @@ const seedDatabase = async () => {
         verificationStatus: 'approved',
         isOnline: true,
         isAvailable: true,
-        rating: 4.8,
-        totalRatings: 84,
-        totalDeliveries: 128,
-        completionRate: 96.5,
-        bankDetails: {
-          accountHolderName: 'Rahul Sharma',
-          accountNumber: '9876543210',
-          ifscCode: 'HDFC0001234',
-          bankName: 'HDFC Bank'
-        }
+        rating: 0,
+        totalRatings: 0,
+        totalDeliveries: 0,
+        completedDeliveries: 0,
+        cancelledDeliveries: 0
       });
       console.log('Demo rider profile created');
-    }
-
-    // Create sample RiderEarnings for demo rider
-    const RiderEarning = require('../models/RiderEarning');
-    const existingEarnings = await RiderEarning.countDocuments({ rider: rider._id });
-    if (existingEarnings === 0) {
-      const earningDates = [0, 1, 2, 3, 4].map(d => {
-        const dt = new Date();
-        dt.setDate(dt.getDate() - d);
-        return dt;
-      });
-      for (let i = 0; i < 5; i++) {
-        await RiderEarning.create({
-          rider: rider._id,
-          deliveryFee: Math.floor(Math.random() * 3000) + 2000, // paise
-          tip: Math.floor(Math.random() * 1000),
-          bonus: i === 0 ? 500 : 0,
-          platformFee: 200,
-          status: 'credited',
-          date: earningDates[i],
-          notes: `Delivery earning for day ${i}`
-        });
-      }
-      console.log('Demo rider earnings seeded');
     }
 
     const restaurantCount = await Restaurant.countDocuments();
@@ -448,16 +423,7 @@ const seedDatabase = async () => {
         isVerified: true
       });
 
-      // Sample Notification
-      await Notification.create({
-        user: customer._id,
-        title: 'Welcome to FoodDelight! 🍊',
-        message: 'Use coupon WELCOME50 on your first order to get 50% OFF up to ₹100.',
-        type: 'offer',
-        link: '/offers'
-      });
-
-      console.log('Sample order, review, and notification seeded.');
+      console.log('Sample order and review seeded.');
     }
 
     // 4. Seed Platform Settings

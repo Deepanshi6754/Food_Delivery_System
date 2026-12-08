@@ -1,4 +1,36 @@
 const MenuItem = require('../models/MenuItem');
+const Wishlist = require('../models/Wishlist');
+const Order = require('../models/Order');
+const { createCustomerNotification } = require('../utils/customerNotification');
+
+const notifyWishlistedCustomers = async (item, restaurantName) => {
+  const wishlists = await Wishlist.find({ menuItems: item._id }).select('user');
+  await Promise.all(wishlists.map((wishlist) => createCustomerNotification({
+    userId: wishlist.user,
+    title: 'Wishlisted Food Back in Stock',
+    message: `${item.name} is available again at ${restaurantName}.`,
+    type: 'system',
+    link: `/restaurants/${item.restaurant}`,
+    eventKey: `menu-item:${item._id}:back-in-stock:${item.updatedAt.getTime()}`,
+    relatedId: item._id
+  })));
+};
+
+const notifyCustomersForUnavailableItem = async (item) => {
+  const orders = await Order.find({
+    'items.menuItemId': item._id,
+    orderStatus: { $in: ['placed', 'confirmed'] }
+  }).select('_id user orderNumber');
+  await Promise.all(orders.map((order) => createCustomerNotification({
+    userId: order.user,
+    title: 'Food Item Unavailable',
+    message: `${item.name} is unavailable at the moment. Contact support about order #${order.orderNumber}.`,
+    type: 'order',
+    link: `/orders/${order._id}/track`,
+    eventKey: `order:${order._id}:item-unavailable:${item._id}:${item.updatedAt.getTime()}`,
+    relatedId: order._id
+  })));
+};
 
 // @desc    Get all menu items for owner's restaurant
 // @route   GET /api/v1/owner/menu
@@ -125,7 +157,7 @@ const createMenuItem = async (req, res) => {
       isJain: Boolean(isJain),
       isBestseller: Boolean(isBestseller),
       preparationTime: preparationTime ? Number(preparationTime) : 20,
-      isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : true,
+      available: isAvailable !== undefined ? Boolean(isAvailable) : true,
       sizes: Array.isArray(sizes) ? sizes : [],
       addOns: Array.isArray(addOns) ? addOns : []
     });
@@ -191,7 +223,13 @@ const updateMenuItem = async (req, res) => {
     if (Array.isArray(sizes)) item.sizes = sizes;
     if (Array.isArray(addOns)) item.addOns = addOns;
 
+    const wasAvailable = item.available;
     await item.save();
+    if (!wasAvailable && item.available) {
+      await notifyWishlistedCustomers(item, req.restaurant.name);
+    } else if (wasAvailable && !item.available) {
+      await notifyCustomersForUnavailableItem(item);
+    }
 
     return res.status(200).json({
       success: true,
@@ -253,13 +291,19 @@ const toggleItemAvailability = async (req, res) => {
       });
     }
 
-    item.isAvailable = !item.isAvailable;
+    const wasAvailable = item.available;
+    item.available = !item.available;
     await item.save();
+    if (!wasAvailable && item.available) {
+      await notifyWishlistedCustomers(item, req.restaurant.name);
+    } else if (wasAvailable && !item.available) {
+      await notifyCustomersForUnavailableItem(item);
+    }
 
     return res.status(200).json({
       success: true,
-      message: `${item.name} is now ${item.isAvailable ? 'available' : 'marked out of stock'}.`,
-      isAvailable: item.isAvailable
+      message: `${item.name} is now ${item.available ? 'available' : 'marked out of stock'}.`,
+      isAvailable: item.available
     });
   } catch (err) {
     return res.status(500).json({

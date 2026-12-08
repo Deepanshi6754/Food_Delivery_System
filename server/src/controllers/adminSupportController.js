@@ -1,5 +1,6 @@
 const SupportTicket = require('../models/SupportTicket');
 const { recordAudit } = require('../middleware/adminAuth');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get paginated support tickets
 // @route   GET /api/v1/admin/support/tickets
@@ -129,11 +130,33 @@ const replyTicket = async (req, res) => {
       timestamp: new Date()
     });
 
+    const statusBeforeReply = ticket.status;
     if (ticket.status === 'open') {
       ticket.status = 'in_progress';
     }
 
     await ticket.save();
+
+    await createCustomerNotification({
+      userId: ticket.user,
+      title: 'Support Team Replied',
+      message: `The support team replied to ticket #${ticket.ticketNumber}.`,
+      type: 'support',
+      link: '/support',
+      eventKey: `support:${ticket._id}:reply:${ticket.messages[ticket.messages.length - 1]._id}`,
+      relatedId: ticket._id
+    });
+    if (statusBeforeReply === 'open') {
+      await createCustomerNotification({
+        userId: ticket.user,
+        title: 'Complaint Under Review',
+        message: `The support team is reviewing ticket #${ticket.ticketNumber}.`,
+        type: 'support',
+        link: '/support',
+        eventKey: `support:${ticket._id}:under-review`,
+        relatedId: ticket._id
+      });
+    }
 
     await recordAudit({
       admin: req.user,
@@ -180,6 +203,20 @@ const updateTicketStatus = async (req, res) => {
     if (priority) ticket.priority = priority;
 
     await ticket.save();
+
+    if (status && status !== prevStatus) {
+      await createCustomerNotification({
+        userId: ticket.user,
+        title: status === 'resolved' || status === 'closed'
+          ? 'Support Ticket Resolved'
+          : 'Complaint Under Review',
+        message: `Ticket #${ticket.ticketNumber} is now ${ticket.status.replace(/_/g, ' ')}.`,
+        type: 'support',
+        link: '/support',
+        eventKey: `support:${ticket._id}:status:${ticket.status}`,
+        relatedId: ticket._id
+      });
+    }
 
     await recordAudit({
       admin: req.user,

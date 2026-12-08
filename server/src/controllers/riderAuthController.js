@@ -24,13 +24,15 @@ const registerRider = async (req, res) => {
       vehicleType,
       vehicleNumber,
       drivingLicenceNumber,
+      licenseNumber,
       preferredArea
     } = req.body;
 
-    if (!name || !email || !phone || !password) {
+    const licenceNumber = drivingLicenceNumber || licenseNumber;
+    if (!name || !email || !phone || !password || !vehicleNumber || !licenceNumber || !preferredArea) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide full name, email, phone number, and password.'
+        message: 'Please provide personal details, vehicle number, driving licence number, and preferred area.'
       });
     }
 
@@ -58,12 +60,11 @@ const registerRider = async (req, res) => {
     const profile = await RiderProfile.create({
       user: user._id,
       vehicleType: vehicleType || 'Motorcycle',
-      vehicleNumber: vehicleNumber || 'DL-01-NEW-RIDER',
+      vehicleNumber,
       drivingLicence: {
-        number: drivingLicenceNumber || 'DL-PENDING',
-        photoUrl: 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=400'
+        number: licenceNumber
       },
-      preferredArea: preferredArea || 'Central Delhi',
+      preferredArea,
       verificationStatus: 'pending',
       isOnline: false,
       isAvailable: false
@@ -141,13 +142,9 @@ const loginRider = async (req, res) => {
 
     let profile = await RiderProfile.findOne({ user: user._id });
     if (!profile) {
-      profile = await RiderProfile.create({
-        user: user._id,
-        vehicleType: 'Motorcycle',
-        vehicleNumber: 'DL-01-FD-5678',
-        verificationStatus: 'approved',
-        isOnline: true,
-        isAvailable: true
+      return res.status(404).json({
+        success: false,
+        message: 'Rider profile not found. Complete registration before logging in.'
       });
     }
 
@@ -190,6 +187,15 @@ const getRiderMe = async (req, res) => {
     return res.status(200).json({
       success: true,
       user: {
+        id: req.user._id,
+        name: req.user.name,
+        email: req.user.email,
+        phone: req.user.phone,
+        role: req.user.role,
+        avatar: req.user.avatar,
+        approvalStatus: req.user.approvalStatus
+      },
+      data: {
         id: req.user._id,
         name: req.user.name,
         email: req.user.email,

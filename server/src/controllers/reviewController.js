@@ -1,6 +1,7 @@
 const Review = require('../models/Review');
 const Order = require('../models/Order');
 const Restaurant = require('../models/Restaurant');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Create review for delivered order
 // @route   POST /api/reviews
@@ -68,6 +69,16 @@ exports.createReview = async (req, res, next) => {
     await Restaurant.findByIdAndUpdate(order.restaurant.id, {
       rating: parseFloat(avgRating.toFixed(1)),
       reviewCount: allReviews.length
+    });
+
+    await createCustomerNotification({
+      userId: req.user._id,
+      title: 'Review Submitted',
+      message: `Your review for ${order.restaurant.name} was submitted. Thank you!`,
+      type: 'review',
+      link: `/restaurants/${order.restaurant.id}`,
+      eventKey: `review:${review._id}:submitted`,
+      relatedId: review._id
     });
 
     res.status(201).json({

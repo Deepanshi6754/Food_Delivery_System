@@ -1,4 +1,5 @@
 const Review = require('../models/Review');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get all reviews for owner's restaurant
 // @route   GET /api/v1/owner/reviews
@@ -89,6 +90,16 @@ const replyToReview = async (req, res) => {
     };
 
     await review.save();
+
+    await createCustomerNotification({
+      userId: review.user.id,
+      title: 'Restaurant Replied to Your Review',
+      message: `${req.restaurant.name} replied to your review.`,
+      type: 'review',
+      link: `/restaurants/${req.restaurant._id}`,
+      eventKey: `review:${review._id}:restaurant-replied`,
+      relatedId: review._id
+    });
 
     return res.status(200).json({
       success: true,

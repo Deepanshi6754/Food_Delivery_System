@@ -29,10 +29,18 @@ const getDashboardOverview = async (req, res) => {
       status: 'delivered'
     }).populate('order');
 
-    const totalCompleted = completedAssignments.length || profile.completedDeliveries || 0;
+    const totalCompleted = completedAssignments.length;
     const todayDeliveriesCount = completedAssignments.filter(
       (a) => new Date(a.deliveredAt || a.updatedAt) >= startOfToday
     ).length;
+    const cancelledAssignments = await DeliveryAssignment.countDocuments({
+      rider: riderId,
+      status: 'cancelled'
+    });
+    const completionDenominator = totalCompleted + cancelledAssignments;
+    const completionRate = completionDenominator
+      ? Math.round((totalCompleted / completionDenominator) * 100)
+      : 0;
 
     // 3. Active Delivery
     let activeDelivery = null;
@@ -89,11 +97,11 @@ const getDashboardOverview = async (req, res) => {
       todayEarnings: todayEarningsPaise, // in paise
       totalEarnings: totalEarningsPaise, // in paise
       activeDeliveryCount: activeDelivery ? 1 : 0,
-      averageRating: profile.rating || 4.8,
-      avgRating: profile.rating || 4.8,
-      completionRate: 96.5,
-      totalRatings: profile.totalRatings || 84,
-      onlineHoursToday: profile.onlineHoursToday || 5.5,
+      averageRating: profile.rating || 0,
+      avgRating: profile.rating || 0,
+      completionRate,
+      totalRatings: profile.totalRatings || 0,
+      onlineHoursToday: profile.onlineHoursToday || 0,
       isOnline: profile.isOnline,
       isAvailable: profile.isAvailable,
       verificationStatus: profile.verificationStatus,

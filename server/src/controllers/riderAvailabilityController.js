@@ -1,5 +1,6 @@
 const RiderProfile = require('../models/RiderProfile');
 const DeliveryAssignment = require('../models/DeliveryAssignment');
+const { getIO } = require('../config/socket');
 
 // @desc    Toggle rider online/offline availability
 // @route   PATCH /api/v1/rider/availability/toggle
@@ -11,13 +12,9 @@ const toggleAvailability = async (req, res) => {
       profile = await RiderProfile.findOne({ user: req.user._id });
     }
     if (!profile) {
-      profile = await RiderProfile.create({
-        user: req.user._id,
-        vehicleType: 'Motorcycle',
-        vehicleNumber: 'DL-01-FD-5678',
-        verificationStatus: 'approved',
-        isOnline: true,
-        isAvailable: true
+      return res.status(404).json({
+        success: false,
+        message: 'Rider profile not found.'
       });
     }
 
@@ -31,7 +28,7 @@ const toggleAvailability = async (req, res) => {
         status: { $in: ['accepted', 'reached_restaurant', 'picked_up', 'reached_customer'] }
       });
 
-      if (activeAssignment || profile.activeDelivery) {
+      if (activeAssignment) {
         return res.status(400).json({
           success: false,
           message: 'Cannot go offline while an active delivery is in progress. Please fulfill or reassign your active delivery first.'
@@ -42,6 +39,15 @@ const toggleAvailability = async (req, res) => {
     profile.isOnline = targetOnline;
     profile.isAvailable = targetOnline;
     await profile.save();
+
+    const io = getIO();
+    if (io) {
+      io.to(`rider_${req.user._id}`).emit('rider:availability-updated', {
+        riderId: req.user._id,
+        isOnline: profile.isOnline,
+        isAvailable: profile.isAvailable
+      });
+    }
 
     const responsePayload = {
       isOnline: profile.isOnline,

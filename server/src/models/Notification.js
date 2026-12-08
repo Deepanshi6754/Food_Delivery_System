@@ -18,8 +18,18 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['order', 'offer', 'payment', 'system'],
-      default: 'order'
+      enum: ['order', 'offer', 'payment', 'refund', 'account', 'review', 'support', 'system'],
+      default: 'system'
+    },
+    eventKey: {
+      type: String
+    },
+    relatedId: {
+      type: mongoose.Schema.Types.ObjectId
+    },
+    promotional: {
+      type: Boolean,
+      default: false
     },
     link: {
       type: String,
@@ -32,6 +42,12 @@ const notificationSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+notificationSchema.index(
+  { user: 1, eventKey: 1 },
+  { unique: true, partialFilterExpression: { eventKey: { $type: 'string' } } }
+);
+notificationSchema.index({ user: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Notification', notificationSchema);
 

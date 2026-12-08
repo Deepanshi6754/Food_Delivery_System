@@ -6,6 +6,7 @@ const RiderPayout = require('../models/RiderPayout');
 const Restaurant = require('../models/Restaurant');
 const User = require('../models/User');
 const { recordAudit } = require('../middleware/adminAuth');
+const { createCustomerNotification } = require('../utils/customerNotification');
 
 // @desc    Get Comprehensive Financial Summary
 // @route   GET /api/v1/admin/finance/summary
@@ -343,7 +344,22 @@ const createRefund = async (req, res) => {
       });
     }
 
-    const refundAmount = amount ? parseInt(amount) : order.pricing.total;
+    const existingRefund = await Refund.findOne({
+      order: order._id,
+      status: { $in: ['pending', 'approved', 'processed'] }
+    });
+    if (existingRefund) {
+      return res.status(409).json({
+        success: false,
+        message: 'A refund request already exists for this order.',
+        data: existingRefund
+      });
+    }
+
+    const refundAmount = amount ? parseInt(amount, 10) : order.pricing.finalAmount;
+    if (!Number.isInteger(refundAmount) || refundAmount <= 0 || refundAmount > order.pricing.finalAmount) {
+      return res.status(400).json({ success: false, message: 'Refund amount must be a positive amount up to the order total.' });
+    }
 
     const refund = await Refund.create({
       order: order._id,
@@ -368,6 +384,16 @@ const createRefund = async (req, res) => {
         refundMethod
       },
       req
+    });
+
+    await createCustomerNotification({
+      userId: refund.customer,
+      title: 'Refund Initiated',
+      message: `A refund for order #${refund.orderNumber} has been opened for processing.`,
+      type: 'refund',
+      link: `/orders/${refund.order}/track`,
+      eventKey: `refund:${refund._id}:initiated`,
+      relatedId: refund._id
     });
 
     return res.status(201).json({
@@ -415,9 +441,31 @@ const processRefund = async (req, res) => {
     await refund.save();
 
     // If processed or approved, update the corresponding Order's payment status to 'refunded'
-    if (['approved', 'processed'].includes(status)) {
+    if (status === 'processed') {
       await Order.findByIdAndUpdate(refund.order, {
         'payment.status': 'refunded'
+      });
+      await Payment.findOneAndUpdate(
+        { order: refund.order },
+        { status: 'refunded' }
+      );
+    }
+
+    if (status !== prevStatus) {
+      const stateMessages = {
+        approved: ['Refund Processing', 'Your refund is approved and is being processed.'],
+        processed: ['Refund Successful', 'Your refund has been processed successfully.'],
+        rejected: ['Refund Failed', 'Your refund request could not be processed.']
+      };
+      const [title, message] = stateMessages[status];
+      await createCustomerNotification({
+        userId: refund.customer,
+        title,
+        message: `${message} Order #${refund.orderNumber}.`,
+        type: 'refund',
+        link: `/orders/${refund.order}/track`,
+        eventKey: `refund:${refund._id}:${status}`,
+        relatedId: refund._id
       });
     }
 

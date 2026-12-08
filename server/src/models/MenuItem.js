@@ -64,7 +64,8 @@ const menuItemSchema = new mongoose.Schema(
     },
     available: {
       type: Boolean,
-      default: true
+      default: true,
+      alias: 'isAvailable'
     },
     isFlagged: {
       type: Boolean,
@@ -96,7 +97,11 @@ const menuItemSchema = new mongoose.Schema(
       ]
     }
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true }
+  }
 );
 
 menuItemSchema.index({ name: 'text', description: 'text', category: 'text' });

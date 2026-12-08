@@ -26,7 +26,7 @@ const updateLocation = async (req, res) => {
     profile.currentLocation = {
       lat: Number(lat),
       lng: Number(lng),
-      address: address || profile.currentLocation?.address || 'Central Delhi',
+      address: address || profile.currentLocation?.address,
       updatedAt: new Date()
     };
     await profile.save();
@@ -75,7 +75,7 @@ const updateLocation = async (req, res) => {
 // @access  Private (Rider + attachRiderProfile)
 const getLocation = async (req, res) => {
   try {
-    const loc = req.riderProfile?.currentLocation || { lat: 28.6139, lng: 77.2090 };
+    const loc = req.riderProfile?.currentLocation;
     return res.status(200).json({
       success: true,
       data: { location: { coordinates: [loc.lng, loc.lat] }, ...loc },
