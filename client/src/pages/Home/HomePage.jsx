@@ -257,9 +257,11 @@ export default function HomePage() {
       {/* Why Choose FoodDelight Feature Grid */}
       <section className="section-container">
         <div className="container">
-          <div className="section-header text-center" style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
-            <span className="section-label">THE FOODDELIGHT STANDARD</span>
+          <div className="section-header">
+            <div>
+              <span className="section-label">THE FOODDELIGHT STANDARD</span>
             <h2 className="section-title">Why Customers Love Us</h2>
+            </div>
           </div>
 
           <div className="why-us-grid">

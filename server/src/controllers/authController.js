@@ -1,15 +1,11 @@
 const User = require('../models/User');
-const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { createCustomerNotification } = require('../utils/customerNotification');
+const { signJwt } = require('../utils/jwt');
 
 // Generate JWT Token
 const sendTokenResponse = (user, statusCode, res) => {
-  const token = jwt.sign(
-    { id: user._id },
-    process.env.JWT_SECRET || 'fooddelight_super_secret_jwt_key_2026_secure',
-    { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
-  );
+  const token = signJwt({ id: user._id });
 
   const userData = {
     _id: user._id,

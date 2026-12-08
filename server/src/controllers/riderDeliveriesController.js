@@ -124,11 +124,21 @@ const acceptDelivery = async (req, res) => {
       });
     }
 
-    const assignment = await DeliveryAssignment.findOne({
-      _id: assignmentId,
-      rider: riderId,
-      status: 'assigned'
-    });
+    const assignment = await DeliveryAssignment.findOneAndUpdate(
+      {
+        _id: assignmentId,
+        rider: riderId,
+        status: 'assigned',
+        expiresAt: { $gt: new Date() }
+      },
+      {
+        $set: {
+          status: 'accepted',
+          acceptedAt: new Date()
+        }
+      },
+      { returnDocument: 'after' }
+    );
 
     if (!assignment) {
       return res.status(404).json({
@@ -137,36 +147,46 @@ const acceptDelivery = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(assignment.order);
+    const order = await Order.findOneAndUpdate(
+      {
+        _id: assignment.order,
+        $or: [
+          { 'rider.id': { $exists: false } },
+          { 'rider.id': null }
+        ],
+        orderStatus: { $in: ['confirmed', 'ready_for_pickup'] }
+      },
+      {
+        $set: {
+          'rider.id': riderId,
+          'rider.name': req.user.name,
+          'rider.phone': req.user.phone,
+          'rider.vehicleNumber': profile.vehicleNumber,
+          'rider.vehicleType': profile.vehicleType,
+          'rider.avatar': req.user.avatar,
+          'rider.stage': 'accepted',
+          'rider.location': profile.currentLocation || null
+        },
+        $push: {
+          statusHistory: {
+            status: 'ready_for_pickup',
+            timestamp: new Date(),
+            note: `Delivery partner ${req.user.name} assigned and en route to restaurant.`
+          }
+        }
+      },
+      { returnDocument: 'after' }
+    );
     if (!order) {
-      return res.status(404).json({
+      await DeliveryAssignment.updateOne(
+        { _id: assignment._id, status: 'accepted' },
+        { $set: { status: 'cancelled', cancelledAt: new Date() } }
+      );
+      return res.status(409).json({
         success: false,
-        message: 'Associated order not found.'
+        message: 'This order has already been assigned or is no longer available.'
       });
     }
-
-    // Atomic update
-    assignment.status = 'accepted';
-    assignment.acceptedAt = new Date();
-    await assignment.save();
-
-    // Assign rider on Order
-    order.rider = {
-      id: riderId,
-      name: req.user.name,
-      phone: req.user.phone,
-      vehicleNumber: profile.vehicleNumber,
-      vehicleType: profile.vehicleType,
-      avatar: req.user.avatar,
-      stage: 'accepted',
-      location: profile.currentLocation || null
-    };
-    order.statusHistory.push({
-      status: order.orderStatus,
-      timestamp: new Date(),
-      note: `Delivery partner ${req.user.name} assigned and en route to restaurant.`
-    });
-    await order.save();
 
     // Set active delivery on rider profile
     profile.activeDelivery = order._id;
@@ -243,6 +263,7 @@ const rejectDelivery = async (req, res) => {
       message: 'Delivery request rejected.'
     });
   } catch (err) {
+    console.error('Get active delivery error:', err);
     return res.status(500).json({
       success: false,
       message: 'Failed to reject request.'
@@ -279,6 +300,7 @@ const getActiveDelivery = async (req, res) => {
     }
 
     const order = assignment.order;
+
     const activeOrderData = {
       _id: order._id,
       orderNumber: order.orderNumber,
@@ -305,6 +327,7 @@ const getActiveDelivery = async (req, res) => {
       order: activeOrderData
     });
   } catch (err) {
+    console.error('Get active delivery error:', err);
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve active delivery.'
@@ -341,6 +364,19 @@ const updateDeliveryStage = async (req, res) => {
     }
 
     const order = assignment.order;
+
+    const allowedStages = {
+      reached_restaurant: ['accepted'],
+      picked_up: ['reached_restaurant'],
+      reached_customer: ['picked_up'],
+      delivered: ['reached_customer']
+    };
+    if (allowedStages[stage] && !allowedStages[stage].includes(assignment.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid delivery stage transition from "${assignment.status}" to "${stage}".`
+      });
+    }
 
     // Transition 1: Reached Restaurant
     if (stage === 'reached_restaurant') {
@@ -476,7 +512,7 @@ const updateDeliveryStage = async (req, res) => {
             method: 'cod',
             status: 'completed'
           },
-          { new: true, upsert: true, setDefaultsOnInsert: true }
+          { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
         );
         await createCustomerNotification({
           userId: order.user,

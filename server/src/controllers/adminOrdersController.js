@@ -237,8 +237,22 @@ const assignRider = async (req, res) => {
       });
     }
 
-    const prevRider = order.rider;
-    order.rider = riderUser._id;
+    const prevRider = order.rider?.id || order.rider;
+    order.rider = {
+      id: riderUser._id,
+      name: riderUser.name,
+      phone: riderUser.phone,
+      vehicleNumber: '',
+      vehicleType: '',
+      avatar: riderUser.avatar,
+      stage: 'assigned',
+      location: null
+    };
+    order.statusHistory.push({
+      status: order.orderStatus,
+      timestamp: new Date(),
+      note: `Rider ${riderUser.name} assigned by admin${reason ? `: ${reason}` : '.'}`
+    });
     await order.save();
 
     // Create or update delivery assignment
@@ -250,7 +264,7 @@ const assignRider = async (req, res) => {
         status: 'assigned',
         assignedAt: new Date()
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     await recordAudit({

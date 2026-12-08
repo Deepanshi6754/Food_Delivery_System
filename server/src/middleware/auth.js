@@ -1,5 +1,5 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { verifyJwt } = require('../utils/jwt');
 
 const protect = async (req, res, next) => {
   let token;
@@ -19,10 +19,7 @@ const protect = async (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'fooddelight_super_secret_jwt_key_2026_secure'
-    );
+    const decoded = verifyJwt(token);
     const user = await User.findById(decoded.id);
 
     if (!user) {
@@ -56,10 +53,7 @@ const optionalAuth = async (req, res, next) => {
   }
 
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'fooddelight_super_secret_jwt_key_2026_secure'
-    );
+    const decoded = verifyJwt(token);
     req.user = await User.findById(decoded.id);
   } catch (err) {
     // Ignore invalid token in optional auth

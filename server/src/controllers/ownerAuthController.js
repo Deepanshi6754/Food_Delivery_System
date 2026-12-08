@@ -1,12 +1,10 @@
-const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Restaurant = require('../models/Restaurant');
+const { signJwt } = require('../utils/jwt');
 
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'fooddelight_secret_jwt_key_2026', {
-    expiresIn: process.env.JWT_EXPIRE || '30d'
-  });
+  return signJwt({ id });
 };
 
 // @desc    Register a new restaurant owner & pending restaurant

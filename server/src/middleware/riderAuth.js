@@ -1,6 +1,6 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const RiderProfile = require('../models/RiderProfile');
+const { verifyJwt } = require('../utils/jwt');
 
 /**
  * Protect routes - only authenticated delivery riders or admin
@@ -23,10 +23,7 @@ const protectRider = async (req, res, next) => {
       });
     }
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'fooddelight_secret_jwt_key_2026'
-    );
+    const decoded = verifyJwt(token);
 
     const user = await User.findById(decoded.id);
     if (!user) {

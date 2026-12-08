@@ -2,6 +2,14 @@ const RiderProfile = require('../models/RiderProfile');
 const RiderLocation = require('../models/RiderLocation');
 const { getIO } = require('../config/socket');
 
+const toValidCoordinate = (value, isLatitude) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  if (isLatitude && (number < -90 || number > 90)) return null;
+  if (!isLatitude && (number < -180 || number > 180)) return null;
+  return number;
+};
+
 // @desc    Update rider current GPS coordinates
 // @route   POST /api/v1/rider/location
 // @access  Private (Rider + attachRiderProfile)
@@ -15,7 +23,9 @@ const updateLocation = async (req, res) => {
       address
     } = req.body;
 
-    if (lat === undefined || lng === undefined) {
+    const latitude = toValidCoordinate(lat, true);
+    const longitude = toValidCoordinate(lng, false);
+    if (latitude === null || longitude === null) {
       return res.status(400).json({
         success: false,
         message: 'Valid latitude and longitude coordinates are required.'
@@ -24,8 +34,8 @@ const updateLocation = async (req, res) => {
 
     const profile = req.riderProfile;
     profile.currentLocation = {
-      lat: Number(lat),
-      lng: Number(lng),
+      lat: latitude,
+      lng: longitude,
       address: address || profile.currentLocation?.address,
       updatedAt: new Date()
     };
@@ -35,7 +45,7 @@ const updateLocation = async (req, res) => {
     await RiderLocation.create({
       rider: req.user._id,
       order: profile.activeDelivery || null,
-      coordinates: { lat: Number(lat), lng: Number(lng) },
+      coordinates: { lat: latitude, lng: longitude },
       heading: Number(heading),
       speed: Number(speed),
       address: address || ''
@@ -48,8 +58,8 @@ const updateLocation = async (req, res) => {
         io.to(`order_${profile.activeDelivery}`).emit('rider_location_changed', {
           orderId: profile.activeDelivery,
           riderId: req.user._id,
-          lat: Number(lat),
-          lng: Number(lng),
+          lat: latitude,
+          lng: longitude,
           heading: Number(heading),
           speed: Number(speed),
           updatedAt: new Date()

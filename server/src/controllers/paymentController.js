@@ -163,7 +163,7 @@ exports.verifyPayment = async (req, res, next) => {
         razorpayPaymentId: razorpay_payment_id,
         razorpaySignature: razorpay_signature
       },
-      { new: true, upsert: true, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
     );
 
     await createCustomerNotification({
@@ -291,7 +291,7 @@ exports.markPaymentFailed = async (req, res, next) => {
         razorpayPaymentId: razorpay_payment_id,
         errorMessage: order.payment.errorMessage
       },
-      { new: true, upsert: true }
+      { returnDocument: 'after', upsert: true }
     );
 
     await createCustomerNotification({

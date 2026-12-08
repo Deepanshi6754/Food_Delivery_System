@@ -1,19 +1,17 @@
 let io = null;
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Restaurant = require('../models/Restaurant');
 const RiderProfile = require('../models/RiderProfile');
 const Order = require('../models/Order');
+const RiderLocation = require('../models/RiderLocation');
+const { verifyJwt } = require('../utils/jwt');
 
 const verifySocketUser = async (socket) => {
   const token = socket.handshake.auth?.token;
   if (!token) return null;
 
   try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'fooddelight_super_secret_jwt_key_2026_secure'
-    );
+    const decoded = verifyJwt(token);
     return await User.findById(decoded.id);
   } catch (err) {
     return null;
@@ -112,6 +110,37 @@ const initSocket = (server) => {
           socket.emit('socket_error', { message: 'Not authorized to update this delivery.' });
           return;
         }
+        const latitude = Number(lat);
+        const longitude = Number(lng);
+        if (
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180
+        ) {
+          socket.emit('socket_error', { message: 'Valid latitude and longitude are required.' });
+          return;
+        }
+
+        const profile = await RiderProfile.findOne({ user: socketUser._id });
+        if (profile) {
+          profile.currentLocation = {
+            lat: latitude,
+            lng: longitude,
+            updatedAt: new Date()
+          };
+          await profile.save();
+        }
+        await RiderLocation.create({
+          rider: socketUser._id,
+          order: order._id,
+          coordinates: { lat: latitude, lng: longitude },
+          heading: Number.isFinite(Number(heading)) ? Number(heading) : 0,
+          speed: Number.isFinite(Number(speed)) ? Number(speed) : 0
+        });
+
         io.to(`order_${orderId}`).emit('rider_location_changed', {
           orderId,
           riderId: socketUser._id,
